@@ -34,7 +34,7 @@ void main() {
 
 class PochtaSoundEngine {
   static final AudioPlayer _fxPlayer = AudioPlayer();
-  static final Map<String, String> _toneCache = <String, String>{};
+  static final Map<String, String> _toneCache = {};
 
   static Future<void> playSend() => _playTone(key: 'send', freq: 740, ms: 90);
   static Future<void> playReceive() =>
@@ -73,19 +73,19 @@ class PochtaSoundEngine {
     final int dataSize = numSamples * 2;
     final ByteData header = ByteData(44);
 
-    header.setUint8(0, 0x52); // R
-    header.setUint8(1, 0x49); // I
-    header.setUint8(2, 0x46); // F
-    header.setUint8(3, 0x46); // F
+    header.setUint8(0, 0x52);
+    header.setUint8(1, 0x49);
+    header.setUint8(2, 0x46);
+    header.setUint8(3, 0x46);
     header.setUint32(4, 36 + dataSize, Endian.little);
-    header.setUint8(8, 0x57); // W
-    header.setUint8(9, 0x41); // A
-    header.setUint8(10, 0x56); // V
-    header.setUint8(11, 0x45); // E
-    header.setUint8(12, 0x66); // f
-    header.setUint8(13, 0x6D); // m
-    header.setUint8(14, 0x74); // t
-    header.setUint8(15, 0x20); // ' '
+    header.setUint8(8, 0x57);
+    header.setUint8(9, 0x41);
+    header.setUint8(10, 0x56);
+    header.setUint8(11, 0x45);
+    header.setUint8(12, 0x66);
+    header.setUint8(13, 0x6D);
+    header.setUint8(14, 0x74);
+    header.setUint8(15, 0x20);
     header.setUint32(16, 16, Endian.little);
     header.setUint16(20, 1, Endian.little);
     header.setUint16(22, 1, Endian.little);
@@ -93,10 +93,10 @@ class PochtaSoundEngine {
     header.setUint32(28, sampleRate * 2, Endian.little);
     header.setUint16(32, 2, Endian.little);
     header.setUint16(34, 16, Endian.little);
-    header.setUint8(36, 0x64); // d
-    header.setUint8(37, 0x61); // a
-    header.setUint8(38, 0x74); // t
-    header.setUint8(39, 0x61); // a
+    header.setUint8(36, 0x64);
+    header.setUint8(37, 0x61);
+    header.setUint8(38, 0x74);
+    header.setUint8(39, 0x61);
     header.setUint32(40, dataSize, Endian.little);
 
     final Uint8List pcm = Uint8List(dataSize);
@@ -126,7 +126,7 @@ class PochtaCloudApi {
       kSupabaseAnonKey.isNotEmpty &&
       kSupabaseAnonKey != 'your-anon-key';
 
-  static Map<String, String> get _headers => <String, String>{
+  static Map<String, String> get _headers => {
         'apikey': kSupabaseAnonKey,
         'Authorization': 'Bearer $kSupabaseAnonKey',
         'Content-Type': 'application/json',
@@ -136,7 +136,8 @@ class PochtaCloudApi {
   static Future<List>> loadRoomMessages(
     String roomId,
   ) async {
-    if (!isLive) return >[];
+    final List> result = [];
+    if (!isLive) return result;
     try {
       final uri = Uri.parse(
         '$kSupabaseUrl/rest/v1/messages?room_id=eq.${Uri.encodeComponent(roomId)}&order=id.asc&limit=150',
@@ -145,14 +146,19 @@ class PochtaCloudApi {
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final dynamic decoded = jsonDecode(response.body);
         if (decoded is List) {
-          return decoded
-              .whereType()
-              .map((Map item) => Map<String, dynamic>.from(item))
-              .toList();
+          for (final dynamic item in decoded) {
+            if (item is Map) {
+              final Map<String, dynamic> row = {};
+              item.forEach((dynamic k, dynamic v) {
+                row[k.toString()] = v;
+              });
+              result.add(row);
+            }
+          }
         }
       }
     } catch (_) {}
-    return >[];
+    return result;
   }
 
   static Future<bool> pushMessage({
@@ -167,7 +173,7 @@ class PochtaCloudApi {
       final response = await http.post(
         uri,
         headers: _headers,
-        body: jsonEncode(<String, dynamic>{
+        body: jsonEncode({
           'room_id': roomId,
           'sender_name': senderName,
           'text': text,
@@ -333,7 +339,7 @@ class LiquidGlassSurface extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: <Color>[topColor, bottomColor],
+              colors: [topColor, bottomColor],
             ),
             border: Border.all(
               color: isDark
@@ -341,7 +347,7 @@ class LiquidGlassSurface extends StatelessWidget {
                   : Colors.white.withValues(alpha: 0.9),
               width: 1.1,
             ),
-            boxShadow: <BoxShadow>[
+            boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: isDark ? 0.38 : 0.08),
                 blurRadius: 22,
@@ -431,7 +437,7 @@ class _Pochta3DEnvelopeStageState extends State<Pochta3DEnvelopeStage>
             angle: tilt,
             child: Stack(
               clipBehavior: Clip.none,
-              children: <Widget>[
+              children: [
                 Container(
                   width: widget.size,
                   height: widget.size * 0.76,
@@ -440,13 +446,13 @@ class _Pochta3DEnvelopeStageState extends State<Pochta3DEnvelopeStage>
                     gradient: const LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
-                      colors: <Color>[Color(0xFFFFFFFF), Color(0xFFD1D5DB)],
+                      colors: [Color(0xFFFFFFFF), Color(0xFFD1D5DB)],
                     ),
                     border: Border.all(
                       color: Colors.white.withValues(alpha: 0.75),
                       width: 1.2,
                     ),
-                    boxShadow: <BoxShadow>[
+                    boxShadow: [
                       BoxShadow(
                         color: const Color(0xFFFF9500).withValues(alpha: 0.28),
                         blurRadius: 28,
@@ -502,7 +508,7 @@ class _Envelope3DGlossPainter extends CustomPainter {
       ..shader = const LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: <Color>[Color(0xFFE5E7EB), Color(0xFFCBD5E1)],
+        colors: [Color(0xFFE5E7EB), Color(0xFFCBD5E1)],
       ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
 
     final bottomPath = Path()
@@ -516,7 +522,7 @@ class _Envelope3DGlossPainter extends CustomPainter {
       ..shader = const LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: <Color>[Color(0xFFFFC233), Color(0xFFFF8500)],
+        colors: [Color(0xFFFFC233), Color(0xFFFF8500)],
       ).createShader(Rect.fromLTWH(0, 0, size.width, size.height * 0.62));
 
     final flapPath = Path()
@@ -569,7 +575,7 @@ class _PochtaWelcomeAuthScreenState extends State<PochtaWelcomeAuthScreen>
     return Scaffold(
       backgroundColor: const Color(0xFF090C12),
       body: Stack(
-        children: <Widget>[
+        children: [
           Positioned.fill(
             child: AnimatedBuilder(
               animation: _waveCtrl,
@@ -582,7 +588,7 @@ class _PochtaWelcomeAuthScreenState extends State<PochtaWelcomeAuthScreen>
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
               child: Column(
-                children: <Widget>[
+                children: [
                   const Spacer(flex: 3),
                   const Pochta3DEnvelopeStage(size: 118, badgeCount: 1),
                   const SizedBox(height: 24),
@@ -615,7 +621,7 @@ class _PochtaWelcomeAuthScreenState extends State<PochtaWelcomeAuthScreen>
                               isDark: true,
                               padding: const EdgeInsets.all(16),
                               child: Column(
-                                children: <Widget>[
+                                children: [
                                   TextField(
                                     controller: _nameController,
                                     style: const TextStyle(color: Colors.white),
@@ -718,7 +724,7 @@ class _WelcomeWavesPainter extends CustomPainter {
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: <Color>[
+        colors: [
           const Color(0xFF1D4ED8).withValues(alpha: 0.42),
           const Color(0xFF090C12).withValues(alpha: 0.0),
         ],
@@ -735,7 +741,7 @@ class _WelcomeWavesPainter extends CustomPainter {
 
     final wavePaint = Paint()
       ..shader = LinearGradient(
-        colors: <Color>[
+        colors: [
           const Color(0xFF1E3A8A).withValues(alpha: 0.35),
           const Color(0xFFFF8A00).withValues(alpha: 0.82),
           const Color(0xFFFF6B00).withValues(alpha: 0.92),
@@ -892,37 +898,37 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
   @override
   void initState() {
     super.initState();
-    _stories = <StoryItem>[
+    _stories = [
       const StoryItem(
         title: 'Истории',
         subtitle: 'Добавить свою историю в Pochta',
-        gradient: <Color>[Color(0xFF374151), Color(0xFF1F2937)],
+        gradient: [Color(0xFF374151), Color(0xFF1F2937)],
         isAddStory: true,
         hasRing: false,
       ),
       const StoryItem(
         title: 'Алина',
         subtitle: 'Вечерняя прогулка и кофе ☕',
-        gradient: <Color>[Color(0xFFEC4899), Color(0xFFFF9500)],
+        gradient: [Color(0xFFEC4899), Color(0xFFFF9500)],
       ),
       const StoryItem(
         title: 'Руслан',
         subtitle: 'Готовим релиз iOS без сбоев 🔥',
-        gradient: <Color>[Color(0xFF2563EB), Color(0xFF06B6D4)],
+        gradient: [Color(0xFF2563EB), Color(0xFF06B6D4)],
       ),
       const StoryItem(
         title: 'Мадина',
         subtitle: 'Новые фото в ленте ✨',
-        gradient: <Color>[Color(0xFF8B5CF6), Color(0xFFEC4899)],
+        gradient: [Color(0xFF8B5CF6), Color(0xFFEC4899)],
       ),
       const StoryItem(
         title: 'Артур',
         subtitle: 'Увидимся вечером в центре',
-        gradient: <Color>[Color(0xFF10B981), Color(0xFF3B82F6)],
+        gradient: [Color(0xFF10B981), Color(0xFF3B82F6)],
       ),
     ];
 
-    _rooms = <PochtaRoom>[
+    _rooms = [
       PochtaRoom(
         roomId: 'alina_chat',
         title: 'Алина ❤️',
@@ -931,9 +937,9 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
         isOnline: true,
         isPinned: true,
         unread: 2,
-        colors: const <Color>[Color(0xFFEC4899), Color(0xFFFF9500)],
+        colors: const [Color(0xFFEC4899), Color(0xFFFF9500)],
         storyText: 'На связи в Pochta ✨',
-        demoMessages: <PochtaMessage>[
+        demoMessages: [
           PochtaMessage(
             sender: 'Алина ❤️',
             text: 'Я скучаю по тебе...',
@@ -982,9 +988,9 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
         subtitle: 'Онлайн',
         isOnline: true,
         unread: 1,
-        colors: const <Color>[Color(0xFF2563EB), Color(0xFF06B6D4)],
+        colors: const [Color(0xFF2563EB), Color(0xFF06B6D4)],
         storyText: 'Тренировка закончена',
-        demoMessages: <PochtaMessage>[
+        demoMessages: [
           PochtaMessage(
             sender: 'Руслан',
             text: 'Отлично, брат!',
@@ -999,9 +1005,9 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
         phone: '+7 (903) 712-45-90',
         subtitle: 'Была недавно',
         isOnline: false,
-        colors: const <Color>[Color(0xFF8B5CF6), Color(0xFFEC4899)],
+        colors: const [Color(0xFF8B5CF6), Color(0xFFEC4899)],
         storyText: 'На связи',
-        demoMessages: <PochtaMessage>[
+        demoMessages: [
           PochtaMessage(
             sender: 'Мадина',
             text: 'Хорошо, спасибо!',
@@ -1016,9 +1022,9 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
         phone: '+7 (985) 204-61-19',
         subtitle: 'Онлайн',
         isOnline: true,
-        colors: const <Color>[Color(0xFF10B981), Color(0xFF3B82F6)],
+        colors: const [Color(0xFF10B981), Color(0xFF3B82F6)],
         storyText: 'На связи',
-        demoMessages: <PochtaMessage>[
+        demoMessages: [
           PochtaMessage(
             sender: 'Артур',
             text: 'Давай встретимся?',
@@ -1035,9 +1041,9 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
         isOnline: true,
         isGroup: true,
         isMuted: true,
-        colors: const <Color>[Color(0xFFF59E0B), Color(0xFFEF4444)],
+        colors: const [Color(0xFFF59E0B), Color(0xFFEF4444)],
         storyText: 'Семейные выходные',
-        demoMessages: <PochtaMessage>[
+        demoMessages: [
           PochtaMessage(
             sender: 'Семья',
             text: 'Фото',
@@ -1049,7 +1055,7 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
       ),
     ];
 
-    _calls = <CallHistoryItem>[
+    _calls = [
       CallHistoryItem(
         name: 'Алина ❤️',
         time: 'Сегодня, 21:15',
@@ -1113,7 +1119,7 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
               placeholder: 'Что нового?',
             ),
           ),
-          actions: <Widget>[
+          actions: [
             CupertinoDialogAction(
               onPressed: () => Navigator.pop(context),
               child: const Text('Отмена'),
@@ -1130,7 +1136,7 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
                       StoryItem(
                         title: widget.userName,
                         subtitle: text,
-                        gradient: const <Color>[
+                        gradient: const [
                           Color(0xFFFF9500),
                           Color(0xFFEF4444),
                         ],
@@ -1157,7 +1163,7 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
+            children: [
               Container(
                 width: 72,
                 height: 72,
@@ -1222,7 +1228,7 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
     final isDark = widget.isDarkTheme;
     final bg = isDark ? const Color(0xFF0A0D14) : const Color(0xFFF3F4F6);
 
-    final pages = <Widget>[
+    final pages = [
       ChatsTabView(
         rooms: _rooms,
         stories: _stories,
@@ -1244,9 +1250,9 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
             phone: phone,
             subtitle: 'Онлайн',
             isOnline: true,
-            colors: const <Color>[Color(0xFFFF9500), Color(0xFFEF4444)],
+            colors: const [Color(0xFFFF9500), Color(0xFFEF4444)],
             storyText: 'На связи в Pochta',
-            demoMessages: <PochtaMessage>[
+            demoMessages: [
               PochtaMessage(
                 sender: widget.userName,
                 text: 'Привет! Теперь мы на связи в Pochta.',
@@ -1289,14 +1295,13 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
               height: 54,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: <Widget>[
+                children: [
                   _navItem(
                     0,
                     CupertinoIcons.chat_bubble_fill,
                     CupertinoIcons.chat_bubble,
                     'Чаты',
-                    badge: _rooms.fold<int>(
-                        0, (int s, PochtaRoom r) => s + r.unread),
+                    badge: _rooms.fold<int>(0, (int s, PochtaRoom r) => s + r.unread),
                   ),
                   _navItem(1, CupertinoIcons.person_2_fill,
                       CupertinoIcons.person_2, 'Контакты'),
@@ -1345,10 +1350,10 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
+            children: [
               Stack(
                 clipBehavior: Clip.none,
-                children: <Widget>[
+                children: [
                   Icon(
                     active ? activeIcon : idleIcon,
                     color: active ? orange : idleColor,
@@ -1429,7 +1434,7 @@ class _ChatsTabViewState extends State<ChatsTabView> {
       context: context,
       builder: (_) => CupertinoActionSheet(
         title: Text(room.title),
-        actions: <Widget>[
+        actions: [
           CupertinoActionSheetAction(
             onPressed: () {
               Navigator.pop(context);
@@ -1468,7 +1473,7 @@ class _ChatsTabViewState extends State<ChatsTabView> {
     final subColor = isDark ? const Color(0xFF9CA3AF) : const Color(0xFF4B5563);
     final searchBg = isDark ? const Color(0xFF1A1F2B) : const Color(0xFFE5E7EB);
 
-    final sorted = <PochtaRoom>[...widget.rooms]
+    final sorted = [...widget.rooms]
       ..sort(
         (PochtaRoom a, PochtaRoom b) =>
             (b.isPinned ? 1 : 0).compareTo(a.isPinned ? 1 : 0),
@@ -1482,18 +1487,18 @@ class _ChatsTabViewState extends State<ChatsTabView> {
       return true;
     }).toList();
 
-    const filterTitles = <String>['Все', 'Личные', 'Группы', 'Непрочитанные'];
+    const filterTitles = ['Все', 'Личные', 'Группы', 'Непрочитанные'];
 
     return SafeArea(
       bottom: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
+        children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 10),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: <Widget>[
+              children: [
                 Text(
                   'Чаты',
                   style: TextStyle(
@@ -1593,7 +1598,7 @@ class _ChatsTabViewState extends State<ChatsTabView> {
                   child: SizedBox(
                     width: 60,
                     child: Column(
-                      children: <Widget>[
+                      children: [
                         Container(
                           width: 56,
                           height: 56,
@@ -1602,7 +1607,7 @@ class _ChatsTabViewState extends State<ChatsTabView> {
                             shape: BoxShape.circle,
                             gradient: s.hasRing
                                 ? const LinearGradient(
-                                    colors: <Color>[
+                                    colors: [
                                       Color(0xFFFF9500),
                                       Color(0xFFEC4899),
                                       Color(0xFF3B82F6),
@@ -1679,7 +1684,7 @@ class _ChatsTabViewState extends State<ChatsTabView> {
                     padding: const EdgeInsets.symmetric(
                         horizontal: 16, vertical: 11),
                     child: Row(
-                      children: <Widget>[
+                      children: [
                         Container(
                           width: 52,
                           height: 52,
@@ -1708,11 +1713,11 @@ class _ChatsTabViewState extends State<ChatsTabView> {
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
+                            children: [
                               Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
-                                children: <Widget>[
+                                children: [
                                   Expanded(
                                     child: Text(
                                       room.title,
@@ -1732,8 +1737,8 @@ class _ChatsTabViewState extends State<ChatsTabView> {
                               ),
                               const SizedBox(height: 4),
                               Row(
-                                children: <Widget>[
-                                  if (last.isMe) ...<Widget>[
+                                children: [
+                                  if (last.isMe) ...[
                                     const Icon(Icons.done_all,
                                         size: 16, color: Color(0xFF3B82F6)),
                                     const SizedBox(width: 4),
@@ -2028,7 +2033,7 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
         ),
         titleSpacing: 0,
         title: Row(
-          children: <Widget>[
+          children: [
             Container(
               width: 36,
               height: 36,
@@ -2053,7 +2058,7 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
+                children: [
                   Text(
                     widget.room.title,
                     maxLines: 1,
@@ -2080,7 +2085,7 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
             ),
           ],
         ),
-        actions: <Widget>[
+        actions: [
           IconButton(
             icon: const Icon(CupertinoIcons.phone,
                 color: Color(0xFFFF9500), size: 22),
@@ -2094,11 +2099,11 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
         ],
       ),
       body: Stack(
-        children: <Widget>[
+        children: [
           Positioned.fill(
               child: CustomPaint(painter: _WallpaperPainter(isDark: isDark))),
           Column(
-            children: <Widget>[
+            children: [
               Expanded(
                 child: ListView.builder(
                   controller: _scrollCtrl,
@@ -2154,7 +2159,7 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
                               bottomLeft: Radius.circular(m.isMe ? 18 : 4),
                               bottomRight: Radius.circular(m.isMe ? 4 : 18),
                             ),
-                            boxShadow: <BoxShadow>[
+                            boxShadow: [
                               BoxShadow(
                                 color: Colors.black.withValues(alpha: 0.14),
                                 blurRadius: 8,
@@ -2165,7 +2170,7 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.end,
-                            children: <Widget>[
+                            children: [
                               Flexible(
                                 child: Text(
                                   m.text,
@@ -2185,7 +2190,7 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
                                       : subColor,
                                 ),
                               ),
-                              if (m.isMe) ...<Widget>[
+                              if (m.isMe) ...[
                                 const SizedBox(width: 3),
                                 const Icon(Icons.done_all,
                                     size: 15, color: Colors.white),
@@ -2223,7 +2228,7 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
                 child: SafeArea(
                   top: false,
                   child: Row(
-                    children: <Widget>[
+                    children: [
                       IconButton(
                         icon: Icon(
                           _isRecording
@@ -2246,7 +2251,7 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
                             borderRadius: BorderRadius.circular(22),
                           ),
                           child: Row(
-                            children: <Widget>[
+                            children: [
                               Expanded(
                                 child: TextField(
                                   controller: _inputCtrl,
@@ -2283,7 +2288,7 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
                           decoration: BoxDecoration(
                             color: const Color(0xFFFF9500),
                             shape: BoxShape.circle,
-                            boxShadow: <BoxShadow>[
+                            boxShadow: [
                               BoxShadow(
                                 color: const Color(0xFFFF9500)
                                     .withValues(alpha: 0.4),
@@ -2382,8 +2387,25 @@ class _VoiceMessageBubbleState extends State<_VoiceMessageBubble> {
 
   @override
   Widget build(BuildContext context) {
-    const heights = <double>[
-      8, 16, 12, 22, 14, 24, 10, 18, 25, 13, 19, 11, 22, 15, 9, 17, 21, 10,
+    const heights = [
+      8.0,
+      16.0,
+      12.0,
+      22.0,
+      14.0,
+      24.0,
+      10.0,
+      18.0,
+      25.0,
+      13.0,
+      19.0,
+      11.0,
+      22.0,
+      15.0,
+      9.0,
+      17.0,
+      21.0,
+      10.0,
     ];
     final bgColor = widget.isMe
         ? const Color(0xFFFF9500)
@@ -2401,7 +2423,7 @@ class _VoiceMessageBubbleState extends State<_VoiceMessageBubble> {
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
+        children: [
           GestureDetector(
             onTap: _togglePlay,
             child: Icon(
@@ -2412,7 +2434,7 @@ class _VoiceMessageBubbleState extends State<_VoiceMessageBubble> {
           ),
           const SizedBox(width: 10),
           Row(
-            children: List<Widget>.generate(heights.length, (int i) {
+            children: List.generate(heights.length, (int i) {
               final active = (i / heights.length) <= _progress;
               return Container(
                 margin: const EdgeInsets.symmetric(horizontal: 1.5),
@@ -2475,7 +2497,7 @@ class _HeartEnvelopeSticker3DState extends State<HeartEnvelopeSticker3D>
             height: 120,
             child: Stack(
               alignment: Alignment.center,
-              children: <Widget>[
+              children: [
                 const Positioned(
                   left: 6,
                   top: 26,
@@ -2497,12 +2519,12 @@ class _HeartEnvelopeSticker3DState extends State<HeartEnvelopeSticker3D>
                       gradient: const LinearGradient(
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
-                        colors: <Color>[Color(0xFFFFFFFF), Color(0xFFE5E7EB)],
+                        colors: [Color(0xFFFFFFFF), Color(0xFFE5E7EB)],
                       ),
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
                           color: const Color(0xFF111827), width: 2.5),
-                      boxShadow: <BoxShadow>[
+                      boxShadow: [
                         BoxShadow(
                           color: const Color(0xFFEF4444).withValues(alpha: 0.25),
                           blurRadius: 18,
@@ -2583,12 +2605,12 @@ class ContactsTabView extends StatelessWidget {
     return SafeArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
+        children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: <Widget>[
+              children: [
                 Text('Контакты',
                     style: TextStyle(
                         fontSize: 32,
@@ -2605,7 +2627,7 @@ class ContactsTabView extends StatelessWidget {
                       builder: (_) => CupertinoAlertDialog(
                         title: const Text('Новый контакт'),
                         content: Column(
-                          children: <Widget>[
+                          children: [
                             const SizedBox(height: 10),
                             CupertinoTextField(
                                 controller: n, placeholder: 'Имя'),
@@ -2614,7 +2636,7 @@ class ContactsTabView extends StatelessWidget {
                                 controller: p, placeholder: 'Телефон'),
                           ],
                         ),
-                        actions: <Widget>[
+                        actions: [
                           CupertinoDialogAction(
                               onPressed: () => Navigator.pop(context),
                               child: const Text('Отмена')),
@@ -2680,7 +2702,7 @@ class CallsTabView extends StatelessWidget {
     return SafeArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
+        children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
             child: Text('Звонки',
@@ -2755,7 +2777,7 @@ class ProfileSettingsTabView extends StatefulWidget {
 }
 
 class _ProfileSettingsTabViewState extends State<ProfileSettingsTabView> {
-  final List<Color> _avatarColors = const <Color>[
+  final List<Color> _avatarColors = const [
     Color(0xFF2563EB),
     Color(0xFFFF9500),
     Color(0xFF10B981),
@@ -2769,14 +2791,14 @@ class _ProfileSettingsTabViewState extends State<ProfileSettingsTabView> {
       builder: (_) => CupertinoAlertDialog(
         title: const Text('Редактировать профиль'),
         content: Column(
-          children: <Widget>[
+          children: [
             const SizedBox(height: 10),
             CupertinoTextField(controller: nameCtrl, placeholder: 'Имя'),
             const SizedBox(height: 8),
             CupertinoTextField(controller: aboutCtrl, placeholder: 'О себе'),
           ],
         ),
-        actions: <Widget>[
+        actions: [
           CupertinoDialogAction(
             onPressed: () => Navigator.pop(context),
             child: const Text('Отмена'),
@@ -2806,7 +2828,7 @@ class _ProfileSettingsTabViewState extends State<ProfileSettingsTabView> {
           padding: const EdgeInsets.only(top: 8),
           child: Text(body),
         ),
-        actions: <Widget>[
+        actions: [
           CupertinoDialogAction(
             isDefaultAction: true,
             onPressed: () => Navigator.pop(context),
@@ -2827,7 +2849,7 @@ class _ProfileSettingsTabViewState extends State<ProfileSettingsTabView> {
     return SafeArea(
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
-        children: <Widget>[
+        children: [
           Text('Профиль',
               style: TextStyle(
                   fontSize: 32, fontWeight: FontWeight.w700, color: textColor)),
@@ -2839,7 +2861,7 @@ class _ProfileSettingsTabViewState extends State<ProfileSettingsTabView> {
               borderRadius: 22,
               padding: const EdgeInsets.all(16),
               child: Row(
-                children: <Widget>[
+                children: [
                   GestureDetector(
                     onTap: () => widget.onUpdateProfile(
                         avatar:
@@ -2858,7 +2880,7 @@ class _ProfileSettingsTabViewState extends State<ProfileSettingsTabView> {
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
+                      children: [
                         Text(widget.userName,
                             style: TextStyle(
                                 fontSize: 20,
@@ -2887,9 +2909,9 @@ class _ProfileSettingsTabViewState extends State<ProfileSettingsTabView> {
             borderRadius: 20,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             child: Column(
-              children: <Widget>[
+              children: [
                 Row(
-                  children: <Widget>[
+                  children: [
                     const Icon(CupertinoIcons.moon_fill,
                         color: Color(0xFFFF9500)),
                     const SizedBox(width: 12),
@@ -2910,7 +2932,7 @@ class _ProfileSettingsTabViewState extends State<ProfileSettingsTabView> {
                     height: 12,
                     color: isDark ? Colors.white12 : Colors.black12),
                 Row(
-                  children: <Widget>[
+                  children: [
                     const Icon(CupertinoIcons.speaker_2_fill,
                         color: Color(0xFFFF9500)),
                     const SizedBox(width: 12),
@@ -2936,7 +2958,7 @@ class _ProfileSettingsTabViewState extends State<ProfileSettingsTabView> {
             borderRadius: 22,
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Column(
-              children: <Widget>[
+              children: [
                 _menuRow(
                   icon: CupertinoIcons.person_crop_circle,
                   title: 'Аккаунт',
