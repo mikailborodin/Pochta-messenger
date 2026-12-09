@@ -8,26 +8,94 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-// ВСТАВЬ СВОИ КЛЮЧИ ИЗ SUPABASE (Project Settings -> Data API) ДЛЯ РЕАЛЬНОЙ СЕТИ:
-const String kSupabaseUrl = 'https://ТВОЙ_ID_ПРОЕКТА.supabase.co';
-const String kSupabaseAnonKey = 'ТВОЙ_ANON_PUBLIC_КЛЮЧ';
+const String kSupabaseUrl = String.fromEnvironment(
+  'SUPABASE_URL',
+  defaultValue: 'https://your-project.supabase.co',
+);
+const String kSupabaseAnonKey = String.fromEnvironment(
+  'SUPABASE_ANON_KEY',
+  defaultValue: 'your-anon-key',
+);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(statusBarBrightness: Brightness.dark),
   );
-  runApp(const PochtaReleaseApp());
+  runApp(const PochtaFinalApp());
 }
 
-class PochtaReleaseApp extends StatefulWidget {
-  const PochtaReleaseApp({super.key});
+class PochtaCloudApi {
+  static bool get isLive =>
+      kSupabaseUrl.startsWith('https://') &&
+      !kSupabaseUrl.contains('ТВОЙ_ID') &&
+      !kSupabaseUrl.contains('your-project') &&
+      kSupabaseAnonKey.isNotEmpty &&
+      kSupabaseAnonKey != 'your-anon-key';
+
+  static Map<String, String> get _headers => <String, String>{
+        'apikey': kSupabaseAnonKey,
+        'Authorization': 'Bearer $kSupabaseAnonKey',
+        'Content-Type': 'application/json',
+        'Prefer': 'return=representation',
+      };
+
+  static Future<List>> loadRoomMessages(
+    String roomId,
+  ) async {
+    if (!isLive) return >[];
+    try {
+      final uri = Uri.parse(
+        '$kSupabaseUrl/rest/v1/messages?room_id=eq.${Uri.encodeComponent(roomId)}&order=id.asc&limit=150',
+      );
+      final response = await http.get(uri, headers: _headers);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final dynamic decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          return decoded
+              .whereType()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList();
+        }
+      }
+    } catch (_) {}
+    return >[];
+  }
+
+  static Future<bool> pushMessage({
+    required String roomId,
+    required String senderName,
+    required String text,
+    String msgType = 'text',
+  }) async {
+    if (!isLive) return false;
+    try {
+      final uri = Uri.parse('$kSupabaseUrl/rest/v1/messages');
+      final response = await http.post(
+        uri,
+        headers: _headers,
+        body: jsonEncode(<String, dynamic>{
+          'room_id': roomId,
+          'sender_name': senderName,
+          'text': text,
+          'msg_type': msgType,
+        }),
+      );
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+}
+
+class PochtaFinalApp extends StatefulWidget {
+  const PochtaFinalApp({super.key});
 
   @override
-  State<PochtaReleaseApp> createState() => _PochtaReleaseAppState();
+  State<PochtaFinalApp> createState() => _PochtaFinalAppState();
 }
 
-class _PochtaReleaseAppState extends State<PochtaReleaseApp> {
+class _PochtaFinalAppState extends State<PochtaFinalApp> {
   bool _isDarkTheme = true;
   String? _userName;
   String _userPhone = '+7 (999) 842-19-03';
@@ -45,7 +113,8 @@ class _PochtaReleaseAppState extends State<PochtaReleaseApp> {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
       _userName = prefs.getString('pochta_user_name');
-      _userPhone = prefs.getString('pochta_user_phone') ?? '+7 (999) 842-19-03';
+      _userPhone =
+          prefs.getString('pochta_user_phone') ?? '+7 (999) 842-19-03';
       _userAbout = prefs.getString('pochta_user_about') ?? 'На связи в Pochta';
       _avatarIndex = prefs.getInt('pochta_avatar_idx') ?? 0;
       _isDarkTheme = prefs.getBool('pochta_dark_theme') ?? true;
@@ -109,7 +178,6 @@ class _PochtaReleaseAppState extends State<PochtaReleaseApp> {
         scaffoldBackgroundColor:
             _isDarkTheme ? const Color(0xFF0A0D14) : const Color(0xFFF3F4F6),
         primaryColor: const Color(0xFFFF9500),
-        fontFamily: '.SF Pro Text',
       ),
       home: _userName == null
           ? PochtaWelcomeAuthScreen(onAuthorized: _completeAuth)
@@ -127,89 +195,120 @@ class _PochtaReleaseAppState extends State<PochtaReleaseApp> {
   }
 }
 
-// ============================================================================
-// ОБЛАЧНЫЙ СЕРВИС SUPABASE (РЕАЛЬНАЯ СИНХРОНИЗАЦИЯ МЕЖДУ IPHONE)
-// ============================================================================
-class PochtaCloudApi {
-  static bool get isLive =>
-      kSupabaseUrl.startsWith('https://') && !kSupabaseUrl.contains('ТВОЙ_ID');
+class LiquidGlassCard extends StatelessWidget {
+  final Widget child;
+  final double borderRadius;
+  final bool isDark;
+  final EdgeInsetsGeometry? padding;
+  final Color? tintColor;
 
-  static Map<String, String> get _headers => {
-        'apikey': kSupabaseAnonKey,
-        'Authorization': 'Bearer $kSupabaseAnonKey',
-        'Content-Type': 'application/json',
-        'Prefer': 'return=representation',
-      };
- static Future<List>> loadRoomMessages(
-      String roomId) async {
-    try {
-      final uri = Uri.parse(
-        '$_supabaseUrl/rest/v1/messages?room_id=eq.${Uri.encodeComponent(roomId)}&order=created_at.asc',
-      );
-      final response = await http.get(
-        uri,
-        headers: _headers(),
-      );
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic decoded = jsonDecode(response.body);
-        if (decoded is List) {
-          return decoded
-              .whereType()
-              .map((item) => Map<String, dynamic>.from(item))
-              .toList();
-        }
-      }
-    } catch (_) {}
-    return >[];
-  }
+  const LiquidGlassCard({
+    super.key,
+    required this.child,
+    this.borderRadius = 24,
+    required this.isDark,
+    this.padding,
+    this.tintColor,
+  });
 
-  static Future<bool> pushMessage({
-    required String roomId,
-    required Map<String, dynamic> message,
-  }) async {
-    try {
-      final uri = Uri.parse('$_supabaseUrl/rest/v1/messages');
-      final response = await http.post(
-        uri,
-        headers: {
-          ..._headers(),
-          'Prefer': 'return=minimal',
-        },
-        body: jsonEncode(<String, dynamic>{
-          'room_id': roomId,
-          ...message,
-        }),
-      );
-      return response.statusCode >= 200 && response.statusCode < 300;
-    } catch (_) {
-      return false;
-    }
+  @override
+  Widget build(BuildContext context) {
+    final baseTint = tintColor ??
+        (isDark
+            ? const Color(0xFF161C28).withValues(alpha: 0.72)
+            : Colors.white.withValues(alpha: 0.78));
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+        child: Container(
+          padding: padding,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(borderRadius),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: <Color>[
+                baseTint.withValues(alpha: 0.92),
+                baseTint.withValues(alpha: 0.62),
+              ],
+            ),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.16)
+                  : Colors.white.withValues(alpha: 0.85),
+              width: 1.1,
+            ),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: child,
+        ),
+      ),
+    );
   }
+}
+
+class PochtaWelcomeAuthScreen extends StatefulWidget {
+  final Function(String name, String phone) onAuthorized;
+  const PochtaWelcomeAuthScreen({super.key, required this.onAuthorized});
 
   @override
   State<PochtaWelcomeAuthScreen> createState() =>
       _PochtaWelcomeAuthScreenState();
 }
 
-class _PochtaWelcomeAuthScreenState extends State<PochtaWelcomeAuthScreen> {
+class _PochtaWelcomeAuthScreenState extends State<PochtaWelcomeAuthScreen>
+    with SingleTickerProviderStateMixin {
   bool _showInputs = false;
   final _nameController = TextEditingController(text: 'Ильяс');
   final _phoneController = TextEditingController(text: '+7 (999) 842-19-03');
+  late final AnimationController _waveCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _waveCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 6),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _waveCtrl.dispose();
+    _nameController.dispose();
+    _phoneController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFF090C12),
       body: Stack(
-        children: [
-          Positioned.fill(child: CustomPaint(painter: _WelcomeWavesPainter())),
+        children: <Widget>[
+          Positioned.fill(
+            child: AnimatedBuilder(
+              animation: _waveCtrl,
+              builder: (_, __) => CustomPaint(
+                painter: _WelcomeWavesPainter(phase: _waveCtrl.value),
+              ),
+            ),
+          ),
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
               child: Column(
-                children: [
+                children: <Widget>[
                   const Spacer(flex: 3),
-                  const PochtaEnvelopeBadge(size: 112),
+                  const PochtaEnvelope3DIcon(size: 118),
                   const SizedBox(height: 24),
                   const Text(
                     'Pochta',
@@ -231,52 +330,57 @@ class _PochtaWelcomeAuthScreenState extends State<PochtaWelcomeAuthScreen> {
                     ),
                   ),
                   const Spacer(flex: 3),
-                  if (_showInputs) ...[
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF141923).withOpacity(0.92),
-                        borderRadius: BorderRadius.circular(22),
-                        border: Border.all(color: Colors.white12),
-                      ),
-                      child: Column(
-                        children: [
-                          TextField(
-                            controller: _nameController,
-                            style: const TextStyle(color: Colors.white),
-                            decoration: const InputDecoration(
-                              labelText: 'Ваше имя',
-                              labelStyle: TextStyle(color: Colors.white70),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 260),
+                    child: _showInputs
+                        ? Padding(
+                            padding: const EdgeInsets.only(bottom: 16),
+                            child: LiquidGlassCard(
+                              isDark: true,
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                children: <Widget>[
+                                  TextField(
+                                    controller: _nameController,
+                                    style: const TextStyle(color: Colors.white),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Ваше имя',
+                                      labelStyle:
+                                          TextStyle(color: Colors.white70),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _phoneController,
+                                    keyboardType: TextInputType.phone,
+                                    style: const TextStyle(color: Colors.white),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Номер телефона',
+                                      labelStyle:
+                                          TextStyle(color: Colors.white70),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            controller: _phoneController,
-                            keyboardType: TextInputType.phone,
-                            style: const TextStyle(color: Colors.white),
-                            decoration: const InputDecoration(
-                              labelText: 'Номер телефона',
-                              labelStyle: TextStyle(color: Colors.white70),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
+                          )
+                        : const SizedBox.shrink(),
+                  ),
                   SizedBox(
                     width: double.infinity,
                     height: 54,
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFFFF9500),
-                        elevation: 10,
-                        shadowColor: const Color(0xFFFF9500).withOpacity(0.45),
+                        elevation: 12,
+                        shadowColor:
+                            const Color(0xFFFF9500).withValues(alpha: 0.5),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(27),
                         ),
                       ),
                       onPressed: () {
+                        HapticFeedback.mediumImpact();
                         if (!_showInputs) {
                           setState(() => _showInputs = true);
                         } else if (_nameController.text.trim().isNotEmpty) {
@@ -301,7 +405,8 @@ class _PochtaWelcomeAuthScreenState extends State<PochtaWelcomeAuthScreen> {
                     GestureDetector(
                       onTap: () => setState(() => _showInputs = true),
                       child: const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 6, horizontal: 20),
+                        padding:
+                            EdgeInsets.symmetric(vertical: 6, horizontal: 20),
                         child: Text(
                           'Войти',
                           style: TextStyle(
@@ -326,42 +431,52 @@ class _PochtaWelcomeAuthScreenState extends State<PochtaWelcomeAuthScreen> {
 }
 
 class _WelcomeWavesPainter extends CustomPainter {
+  final double phase;
+  _WelcomeWavesPainter({required this.phase});
+
   @override
   void paint(Canvas canvas, Size size) {
+    final shift = (phase - 0.5) * 24;
+
     final topBlue = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [
-          const Color(0xFF1D4ED8).withOpacity(0.38),
-          const Color(0xFF090C12).withOpacity(0.0),
+        colors: <Color>[
+          const Color(0xFF1D4ED8).withValues(alpha: 0.42),
+          const Color(0xFF090C12).withValues(alpha: 0.0),
         ],
       ).createShader(Rect.fromLTWH(0, 0, size.width, size.height * 0.55));
 
     final topPath = Path()
       ..moveTo(0, 0)
       ..lineTo(size.width, 0)
-      ..lineTo(size.width, size.height * 0.35)
-      ..quadraticBezierTo(
-          size.width * 0.45, size.height * 0.48, 0, size.height * 0.28)
+      ..lineTo(size.width, size.height * 0.35 + shift * 0.4)
+      ..quadraticBezierTo(size.width * 0.45, size.height * 0.48 - shift * 0.3,
+          0, size.height * 0.28)
       ..close();
     canvas.drawPath(topPath, topBlue);
 
     final wavePaint = Paint()
       ..shader = LinearGradient(
-        colors: [
-          const Color(0xFF1E3A8A).withOpacity(0.32),
-          const Color(0xFFFF8A00).withOpacity(0.78),
-          const Color(0xFFFF6B00).withOpacity(0.88),
+        colors: <Color>[
+          const Color(0xFF1E3A8A).withValues(alpha: 0.35),
+          const Color(0xFFFF8A00).withValues(alpha: 0.82),
+          const Color(0xFFFF6B00).withValues(alpha: 0.92),
         ],
       ).createShader(
-        Rect.fromLTWH(0, size.height * 0.52, size.width, size.height * 0.25),
+        Rect.fromLTWH(0, size.height * 0.52, size.width, size.height * 0.26),
       );
 
     final wavePath = Path()
-      ..moveTo(0, size.height * 0.66)
-      ..cubicTo(size.width * 0.32, size.height * 0.54, size.width * 0.68,
-          size.height * 0.72, size.width, size.height * 0.56)
+      ..moveTo(0, size.height * 0.66 + shift * 0.5)
+      ..cubicTo(
+          size.width * 0.32,
+          size.height * 0.54 - shift * 0.4,
+          size.width * 0.68,
+          size.height * 0.72 + shift * 0.4,
+          size.width,
+          size.height * 0.56 - shift * 0.3)
       ..lineTo(size.width, size.height * 0.72)
       ..cubicTo(size.width * 0.65, size.height * 0.80, size.width * 0.30,
           size.height * 0.65, 0, size.height * 0.74)
@@ -370,44 +485,100 @@ class _WelcomeWavesPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _WelcomeWavesPainter oldDelegate) =>
+      oldDelegate.phase != phase;
 }
 
-class PochtaEnvelopeBadge extends StatelessWidget {
+class PochtaEnvelope3DIcon extends StatefulWidget {
   final double size;
-  const PochtaEnvelopeBadge({super.key, required this.size});
+  const PochtaEnvelope3DIcon({super.key, required this.size});
+
+  @override
+  State<PochtaEnvelope3DIcon> createState() => _PochtaEnvelope3DIconState();
+}
+
+class _PochtaEnvelope3DIconState extends State<PochtaEnvelope3DIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _floatCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _floatCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2600),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _floatCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size * 0.74,
-      decoration: BoxDecoration(
-        color: const Color(0xFFE5E7EB),
-        borderRadius: BorderRadius.circular(size * 0.16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.55),
-            blurRadius: 24,
-            offset: const Offset(0, 12),
+    return AnimatedBuilder(
+      animation: _floatCtrl,
+      builder: (_, __) {
+        final dy = (_floatCtrl.value - 0.5) * 8;
+        final tilt = (_floatCtrl.value - 0.5) * 0.04;
+        return Transform.translate(
+          offset: Offset(0, dy),
+          child: Transform.rotate(
+            angle: tilt,
+            child: Container(
+              width: widget.size,
+              height: widget.size * 0.76,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(widget.size * 0.18),
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: <Color>[Color(0xFFFFFFFF), Color(0xFFD1D5DB)],
+                ),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.7),
+                  width: 1.2,
+                ),
+                boxShadow: <BoxShadow>[
+                  BoxShadow(
+                    color: const Color(0xFFFF9500).withValues(alpha: 0.25),
+                    blurRadius: 28,
+                    offset: const Offset(0, 12),
+                  ),
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.55),
+                    blurRadius: 24,
+                    offset: const Offset(0, 14),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(widget.size * 0.18),
+                child: CustomPaint(painter: _Envelope3DGlossPainter()),
+              ),
+            ),
           ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(size * 0.16),
-        child: CustomPaint(painter: _Envelope3DPainter()),
-      ),
+        );
+      },
     );
   }
 }
 
-class _Envelope3DPainter extends CustomPainter {
+class _Envelope3DGlossPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
-    final bottomFold = Paint()..color = const Color(0xFFD1D5DB);
+    final bottomFold = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: <Color>[Color(0xFFE5E7EB), Color(0xFFCBD5E1)],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+
     final bottomPath = Path()
       ..moveTo(0, size.height)
-      ..lineTo(size.width * 0.5, size.height * 0.45)
+      ..lineTo(size.width * 0.5, size.height * 0.44)
       ..lineTo(size.width, size.height)
       ..close();
     canvas.drawPath(bottomPath, bottomFold);
@@ -416,24 +587,31 @@ class _Envelope3DPainter extends CustomPainter {
       ..shader = const LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [Color(0xFFFFB703), Color(0xFFFF8500)],
-      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height * 0.6));
+        colors: <Color>[Color(0xFFFFC233), Color(0xFFFF8500)],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height * 0.62));
 
     final flapPath = Path()
       ..moveTo(0, 0)
-      ..lineTo(size.width * 0.5, size.height * 0.53)
+      ..lineTo(size.width * 0.5, size.height * 0.54)
       ..lineTo(size.width, 0)
       ..close();
     canvas.drawPath(flapPath, flapPaint);
+
+    final shinePaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.35)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    canvas.drawLine(
+      Offset(size.width * 0.08, size.height * 0.06),
+      Offset(size.width * 0.92, size.height * 0.06),
+      shinePaint,
+    );
   }
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-// ============================================================================
-// МОДЕЛИ ДАННЫХ ЧАТОВ И ЗВОНКОВ
-// ============================================================================
 enum MsgKind { text, stickerHeart, voice, photo }
 
 class PochtaMessage {
@@ -461,6 +639,7 @@ class PochtaRoom {
   final String subtitle;
   final bool isOnline;
   final bool isGroup;
+  final bool blankAvatar;
   bool isMuted;
   bool isPinned;
   int unread;
@@ -475,6 +654,7 @@ class PochtaRoom {
     required this.subtitle,
     required this.isOnline,
     this.isGroup = false,
+    this.blankAvatar = false,
     this.isMuted = false,
     this.isPinned = false,
     this.unread = 0,
@@ -502,9 +682,6 @@ class CallHistoryItem {
   });
 }
 
-// ============================================================================
-// ГЛАВНЫЙ КОНТЕЙНЕР С ПЛАВАЮЩЕЙ ПАНЕЛЬЮ LIQUID GLASS
-// ============================================================================
 class PochtaMainShell extends StatefulWidget {
   final bool isDarkTheme;
   final ValueChanged<bool> onToggleTheme;
@@ -539,64 +716,58 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
   @override
   void initState() {
     super.initState();
-    _rooms = [
+    _rooms = <PochtaRoom>[
       PochtaRoom(
-        roomId: 'pochta_global_live',
-        title: 'Общий канал Pochta Live 🌐',
-        phone: 'Облачный канал',
-        subtitle: 'Синхронизация между iPhone',
+        roomId: 'dzhavgart_chat',
+        title: 'Джавгарат',
+        phone: '+7 (916) 540-11-22',
+        subtitle: 'Онлайн',
         isOnline: true,
-        isGroup: true,
+        blankAvatar: true,
         isPinned: true,
         unread: 1,
-        colors: const [Color(0xFFFF9500), Color(0xFF2563EB)],
-        storyText: 'Добро пожаловать в Pochta Live!',
-        demoMessages: [
+        colors: const <Color>[Color(0xFF2A2F3A), Color(0xFF1F242D)],
+        storyText: 'На связи в Pochta ✨',
+        demoMessages: <PochtaMessage>[
           PochtaMessage(
-            sender: 'Pochta',
-            text: 'Отправьте сообщение здесь — оно сохранится на сервере для второго iPhone!',
-            time: 'Сейчас',
+            sender: 'Джавгарат',
+            text: 'Привет! Как проходит релиз Pochta?',
+            time: '21:40',
             isMe: false,
+          ),
+          PochtaMessage(
+            sender: 'Я',
+            text: 'Собираем финальный IPA и тестируем Liquid Glass!',
+            time: '21:42',
+            isMe: true,
+          ),
+          PochtaMessage(
+            sender: 'Джавгарат',
+            text: '💌',
+            time: '21:46',
+            isMe: false,
+            kind: MsgKind.stickerHeart,
           ),
         ],
       ),
       PochtaRoom(
-        roomId: 'alina_chat',
-        title: 'Алина ❤️',
-        phone: '+7 (916) 540-11-22',
-        subtitle: 'Онлайн',
+        roomId: 'pochta_global_live',
+        title: 'Общий канал Pochta Live',
+        phone: 'Облачный канал',
+        subtitle: 'Синхронизация между iPhone',
         isOnline: true,
-        unread: 2,
-        colors: const [Color(0xFFEC4899), Color(0xFFF97316)],
-        storyText: 'Вечерняя прогулка по центру ✨',
-        demoMessages: [
+        isGroup: true,
+        unread: 1,
+        colors: const <Color>[Color(0xFFFF9500), Color(0xFF2563EB)],
+        storyText: 'Добро пожаловать в Pochta Live!',
+        demoMessages: <PochtaMessage>[
           PochtaMessage(
-              sender: 'Алина ❤️',
-              text: 'Я скучаю по тебе...',
-              time: '21:40',
-              isMe: false),
-          PochtaMessage(
-              sender: 'Я', text: 'Я тоже ❤️', time: '21:42', isMe: true),
-          PochtaMessage(
-              sender: 'Алина ❤️',
-              text: 'Скоро увидимся?',
-              time: '21:43',
-              isMe: false),
-          PochtaMessage(
-              sender: 'Алина ❤️',
-              text: 'Голосовое',
-              time: '21:44',
-              isMe: false,
-              kind: MsgKind.voice,
-              duration: '0:12'),
-          PochtaMessage(
-              sender: 'Я', text: 'Обязательно ❤️', time: '21:45', isMe: true),
-          PochtaMessage(
-              sender: 'Алина ❤️',
-              text: 'Стикер',
-              time: '21:46',
-              isMe: false,
-              kind: MsgKind.stickerHeart),
+            sender: 'Pochta',
+            text:
+                'Отправьте сообщение здесь — оно синхронизируется с Supabase при настройке ключей.',
+            time: 'Сейчас',
+            isMe: false,
+          ),
         ],
       ),
       PochtaRoom(
@@ -605,78 +776,47 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
         phone: '+7 (925) 310-88-44',
         subtitle: 'Онлайн',
         isOnline: true,
-        unread: 1,
-        colors: const [Color(0xFF2563EB), Color(0xFF06B6D4)],
-        storyText: 'Тренировка закончена 💪',
-        demoMessages: [
+        colors: const <Color>[Color(0xFF2563EB), Color(0xFF06B6D4)],
+        storyText: 'Тренировка закончена',
+        demoMessages: <PochtaMessage>[
           PochtaMessage(
-              sender: 'Руслан',
-              text: 'Отлично, брат!',
-              time: '20:32',
-              isMe: false),
-        ],
-      ),
-      PochtaRoom(
-        roomId: 'madina_chat',
-        title: 'Мадина',
-        phone: '+7 (903) 712-45-90',
-        subtitle: 'была сегодня в 19:20',
-        isOnline: false,
-        colors: const [Color(0xFFA855F7), Color(0xFFEC4899)],
-        storyText: 'Новый кофе на районе ☕️',
-        demoMessages: [
-          PochtaMessage(
-              sender: 'Мадина',
-              text: 'Хорошо, спасибо!',
-              time: '19:18',
-              isMe: false),
-        ],
-      ),
-      PochtaRoom(
-        roomId: 'artur_chat',
-        title: 'Артур',
-        phone: '+7 (985) 201-67-12',
-        subtitle: 'был сегодня в 18:05',
-        isOnline: false,
-        colors: const [Color(0xFF10B981), Color(0xFF3B82F6)],
-        storyText: 'Ночной закат 🌇',
-        demoMessages: [
-          PochtaMessage(
-              sender: 'Артур',
-              text: 'Давай встретимся?',
-              time: '17:50',
-              isMe: false),
+            sender: 'Руслан',
+            text: 'Отлично, залетаю в тест!',
+            time: '20:32',
+            isMe: false,
+          ),
         ],
       ),
       PochtaRoom(
         roomId: 'family_chat',
         title: 'Семья',
-        phone: 'Групповой чат • 5 участников',
-        subtitle: 'Вы, Мама, Папа, Алина, Руслан',
+        phone: 'Групповой чат • 4 участника',
+        subtitle: 'Вы, Джавгарат, Руслан',
         isOnline: true,
         isGroup: true,
         isMuted: true,
-        colors: const [Color(0xFFF59E0B), Color(0xFFEF4444)],
+        colors: const <Color>[Color(0xFFF59E0B), Color(0xFFEF4444)],
         storyText: 'Семейные выходные',
-        demoMessages: [
+        demoMessages: <PochtaMessage>[
           PochtaMessage(
-              sender: 'Семья',
-              text: 'Фото',
-              time: '15:27',
-              isMe: false,
-              kind: MsgKind.photo),
+            sender: 'Семья',
+            text: 'Фото',
+            time: '15:27',
+            isMe: false,
+            kind: MsgKind.photo,
+          ),
         ],
       ),
     ];
 
-    _calls = [
+    _calls = <CallHistoryItem>[
       CallHistoryItem(
-        name: 'Алина ❤️',
+        name: 'Джавгарат',
         time: 'Сегодня, 21:15',
         isIncoming: true,
         isMissed: false,
         isVideo: true,
-        color: const Color(0xFFEC4899),
+        color: const Color(0xFF2A2F3A),
       ),
       CallHistoryItem(
         name: 'Руслан',
@@ -685,14 +825,6 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
         isMissed: false,
         isVideo: false,
         color: const Color(0xFF2563EB),
-      ),
-      CallHistoryItem(
-        name: 'Артур',
-        time: '7 декабря, 16:12',
-        isIncoming: true,
-        isMissed: true,
-        isVideo: false,
-        color: const Color(0xFF10B981),
       ),
     ];
   }
@@ -706,7 +838,7 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
           myName: widget.userName,
           isDarkTheme: widget.isDarkTheme,
           onChanged: () => setState(() {}),
-          onLogCall: (isVideo) {
+          onLogCall: (bool isVideo) {
             setState(() {
               _calls.insert(
                 0,
@@ -731,33 +863,33 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
     final isDark = widget.isDarkTheme;
     final bg = isDark ? const Color(0xFF0A0D14) : const Color(0xFFF3F4F6);
 
-    final pages = [
+    final pages = <Widget>[
       ChatsTabView(
         rooms: _rooms,
         isDarkTheme: isDark,
         userName: widget.userName,
         onOpenRoom: _openRoom,
-        onTogglePin: (r) => setState(() => r.isPinned = !r.isPinned),
-        onToggleMute: (r) => setState(() => r.isMuted = !r.isMuted),
-        onDelete: (r) => setState(() => _rooms.remove(r)),
+        onTogglePin: (PochtaRoom r) => setState(() => r.isPinned = !r.isPinned),
+        onToggleMute: (PochtaRoom r) => setState(() => r.isMuted = !r.isMuted),
+        onDelete: (PochtaRoom r) => setState(() => _rooms.remove(r)),
       ),
       ContactsTabView(
         rooms: _rooms,
         isDarkTheme: isDark,
         onOpenRoom: _openRoom,
-        onAddContact: (name, phone) {
+        onAddContact: (String name, String phone) {
           final created = PochtaRoom(
             roomId: 'room_${DateTime.now().millisecondsSinceEpoch}',
             title: name,
             phone: phone,
             subtitle: 'Онлайн',
             isOnline: true,
-            colors: const [Color(0xFFFF9500), Color(0xFFEF4444)],
+            colors: const <Color>[Color(0xFFFF9500), Color(0xFFEF4444)],
             storyText: 'На связи в Pochta',
-            demoMessages: [
+            demoMessages: <PochtaMessage>[
               PochtaMessage(
                 sender: widget.userName,
-                text: 'Привет! Теперь мы на связи в Pochta 👋',
+                text: 'Привет! Теперь мы на связи в Pochta.',
                 time: 'Сейчас',
                 isMe: true,
               ),
@@ -787,38 +919,30 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(32),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-              child: Container(
-                height: 64,
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? const Color(0xFF141923).withOpacity(0.86)
-                      : Colors.white.withOpacity(0.92),
-                  borderRadius: BorderRadius.circular(32),
-                  border: Border.all(
-                    color: isDark
-                        ? Colors.white.withOpacity(0.12)
-                        : Colors.black.withOpacity(0.08),
+          child: LiquidGlassCard(
+            isDark: isDark,
+            borderRadius: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+            child: SizedBox(
+              height: 54,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: <Widget>[
+                  _navItem(
+                    0,
+                    CupertinoIcons.chat_bubble_fill,
+                    CupertinoIcons.chat_bubble,
+                    'Чаты',
+                    badge: _rooms.fold<int>(
+                        0, (int s, PochtaRoom r) => s + r.unread),
                   ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _navItem(0, CupertinoIcons.chat_bubble_fill,
-                        CupertinoIcons.chat_bubble, 'Чаты',
-                        badge: _rooms.fold<int>(0, (s, r) => s + r.unread)),
-                    _navItem(1, CupertinoIcons.person_2_fill,
-                        CupertinoIcons.person_2, 'Контакты'),
-                    _navItem(2, CupertinoIcons.phone_fill, CupertinoIcons.phone,
-                        'Звонки'),
-                    _navItem(3, CupertinoIcons.person_crop_circle_fill,
-                        CupertinoIcons.person_crop_circle, 'Профиль'),
-                  ],
-                ),
+                  _navItem(1, CupertinoIcons.person_2_fill,
+                      CupertinoIcons.person_2, 'Контакты'),
+                  _navItem(2, CupertinoIcons.phone_fill, CupertinoIcons.phone,
+                      'Звонки'),
+                  _navItem(3, CupertinoIcons.person_crop_circle_fill,
+                      CupertinoIcons.person_crop_circle, 'Профиль'),
+                ],
               ),
             ),
           ),
@@ -827,8 +951,13 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
     );
   }
 
-  Widget _navItem(int index, IconData activeIcon, IconData idleIcon, String label,
-      {int badge = 0}) {
+  Widget _navItem(
+    int index,
+    IconData activeIcon,
+    IconData idleIcon,
+    String label, {
+    int badge = 0,
+  }) {
     final active = _tab == index;
     const orange = Color(0xFFFF9500);
     final idleColor =
@@ -842,23 +971,27 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
           setState(() => _tab = index);
         },
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(25),
             color: active
                 ? (widget.isDarkTheme
-                    ? Colors.white.withOpacity(0.1)
-                    : orange.withOpacity(0.14))
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : orange.withValues(alpha: 0.16))
                 : Colors.transparent,
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
-            children: [
+            children: <Widget>[
               Stack(
                 clipBehavior: Clip.none,
-                children: [
-                  Icon(active ? activeIcon : idleIcon,
-                      color: active ? orange : idleColor, size: 22),
+                children: <Widget>[
+                  Icon(
+                    active ? activeIcon : idleIcon,
+                    color: active ? orange : idleColor,
+                    size: 22,
+                  ),
                   if (badge > 0)
                     Positioned(
                       right: -8,
@@ -899,9 +1032,6 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
   }
 }
 
-// ============================================================================
-// ВКЛАДКА 1: ЧАТЫ + ФИЛЬТРЫ WHATSAPP + ИСТОРИИ
-// ============================================================================
 class ChatsTabView extends StatefulWidget {
   final List<PochtaRoom> rooms;
   final bool isDarkTheme;
@@ -930,67 +1060,12 @@ class _ChatsTabViewState extends State<ChatsTabView> {
   String _search = '';
   int _filter = 0;
 
-  void _openStory(String name, String text, List<Color> colors) {
-    Navigator.of(context).push(
-      PageRouteBuilder(
-        opaque: false,
-        pageBuilder: (_, __, ___) => Scaffold(
-          backgroundColor: Colors.black,
-          body: GestureDetector(
-            onTap: () => Navigator.pop(context),
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: colors,
-                ),
-              ),
-              child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(name,
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold)),
-                          IconButton(
-                            icon: const Icon(Icons.close, color: Colors.white),
-                            onPressed: () => Navigator.pop(context),
-                          ),
-                        ],
-                      ),
-                      Text(text,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 26,
-                              fontWeight: FontWeight.w700)),
-                      const Text('Нажмите на экран, чтобы закрыть',
-                          style: TextStyle(color: Colors.white70, fontSize: 13)),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   void _showActions(PochtaRoom room) {
     showCupertinoModalPopup(
       context: context,
       builder: (_) => CupertinoActionSheet(
         title: Text(room.title),
-        actions: [
+        actions: <Widget>[
           CupertinoActionSheetAction(
             onPressed: () {
               Navigator.pop(context);
@@ -1029,10 +1104,13 @@ class _ChatsTabViewState extends State<ChatsTabView> {
     final subColor = isDark ? const Color(0xFF9CA3AF) : const Color(0xFF4B5563);
     final searchBg = isDark ? const Color(0xFF1A1F2B) : const Color(0xFFE5E7EB);
 
-    final sorted = [...widget.rooms]
-      ..sort((a, b) => (b.isPinned ? 1 : 0).compareTo(a.isPinned ? 1 : 0));
+    final sorted = <PochtaRoom>[...widget.rooms]
+      ..sort(
+        (PochtaRoom a, PochtaRoom b) =>
+            (b.isPinned ? 1 : 0).compareTo(a.isPinned ? 1 : 0),
+      );
 
-    final filtered = sorted.where((r) {
+    final filtered = sorted.where((PochtaRoom r) {
       if (!r.title.toLowerCase().contains(_search.toLowerCase())) return false;
       if (_filter == 1) return !r.isGroup;
       if (_filter == 2) return r.isGroup;
@@ -1040,18 +1118,18 @@ class _ChatsTabViewState extends State<ChatsTabView> {
       return true;
     }).toList();
 
-    final filterTitles = ['Все', 'Личные', 'Группы', 'Непрочитанные'];
+    const filterTitles = <String>['Все', 'Личные', 'Группы', 'Непрочитанные'];
 
     return SafeArea(
       bottom: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+        children: <Widget>[
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 10),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
+              children: <Widget>[
                 Text(
                   'Чаты',
                   style: TextStyle(
@@ -1060,48 +1138,29 @@ class _ChatsTabViewState extends State<ChatsTabView> {
                     color: titleColor,
                   ),
                 ),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: PochtaCloudApi.isLive
-                            ? const Color(0xFF22C55E).withOpacity(0.16)
-                            : const Color(0xFFFF9500).withOpacity(0.16),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        PochtaCloudApi.isLive ? '● Live' : '● Локально',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: PochtaCloudApi.isLive
-                              ? const Color(0xFF22C55E)
-                              : const Color(0xFFFF9500),
-                        ),
-                      ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: PochtaCloudApi.isLive
+                        ? const Color(0xFF22C55E).withValues(alpha: 0.16)
+                        : const Color(0xFFFF9500).withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    PochtaCloudApi.isLive ? '● Live' : '● Локально',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: PochtaCloudApi.isLive
+                          ? const Color(0xFF22C55E)
+                          : const Color(0xFFFF9500),
                     ),
-                    const SizedBox(width: 12),
-                    GestureDetector(
-                      onTap: () {
-                        if (widget.rooms.isNotEmpty) {
-                          widget.onOpenRoom(widget.rooms.first);
-                        }
-                      },
-                      child: const Icon(
-                        CupertinoIcons.square_pencil,
-                        color: Color(0xFFFF9500),
-                        size: 25,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ),
           ),
-
-          // Поиск
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Container(
@@ -1111,7 +1170,7 @@ class _ChatsTabViewState extends State<ChatsTabView> {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: TextField(
-                onChanged: (v) => setState(() => _search = v),
+                onChanged: (String v) => setState(() => _search = v),
                 style: TextStyle(color: titleColor, fontSize: 15.5),
                 decoration: InputDecoration(
                   hintText: 'Поиск',
@@ -1125,8 +1184,6 @@ class _ChatsTabViewState extends State<ChatsTabView> {
             ),
           ),
           const SizedBox(height: 10),
-
-          // Фильтры-капсулы
           SizedBox(
             height: 34,
             child: ListView.separated(
@@ -1134,11 +1191,12 @@ class _ChatsTabViewState extends State<ChatsTabView> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               itemCount: filterTitles.length,
               separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, idx) {
+              itemBuilder: (BuildContext context, int idx) {
                 final sel = _filter == idx;
                 return GestureDetector(
                   onTap: () => setState(() => _filter = idx),
-                  child: Container(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
                     padding:
                         const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     decoration: BoxDecoration(
@@ -1167,45 +1225,8 @@ class _ChatsTabViewState extends State<ChatsTabView> {
               },
             ),
           ),
-          const SizedBox(height: 12),
-
-          // Истории
-          SizedBox(
-            height: 84,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              children: [
-                _storyCircle(
-                  title: 'Истории',
-                  letter: widget.userName.characters.first,
-                  isOwn: true,
-                  colors: const [Color(0xFF374151), Color(0xFF1F2937)],
-                  textColor: titleColor,
-                  onTap: () => _openStory(
-                    widget.userName,
-                    'Моя история в Pochta ✨',
-                    const [Color(0xFF1D4ED8), Color(0xFFFF9500)],
-                  ),
-                ),
-                ...widget.rooms.skip(1).take(4).map(
-                      (r) => _storyCircle(
-                        title: r.title.split(' ').first,
-                        letter: r.title.characters.first,
-                        isOwn: false,
-                        colors: r.colors,
-                        textColor: titleColor,
-                        onTap: () => _openStory(r.title, r.storyText, r.colors),
-                      ),
-                    ),
-              ],
-            ),
-          ),
-
-          Divider(
-              height: 1, color: isDark ? Colors.white10 : Colors.black12),
-
-          // Список чатов
+          const SizedBox(height: 10),
+          Divider(height: 1, color: isDark ? Colors.white10 : Colors.black12),
           Expanded(
             child: ListView.separated(
               padding: const EdgeInsets.only(bottom: 100),
@@ -1215,7 +1236,7 @@ class _ChatsTabViewState extends State<ChatsTabView> {
                 indent: 78,
                 color: isDark ? Colors.white10 : Colors.black12,
               ),
-              itemBuilder: (context, idx) {
+              itemBuilder: (BuildContext context, int idx) {
                 final room = filtered[idx];
                 final last = room.demoMessages.last;
                 final preview = last.kind == MsgKind.stickerHeart
@@ -1223,7 +1244,7 @@ class _ChatsTabViewState extends State<ChatsTabView> {
                     : (last.kind == MsgKind.photo
                         ? 'Фото'
                         : (last.kind == MsgKind.voice
-                            ? '🎤 Голосовое (${last.duration})'
+                            ? 'Голосовое (${last.duration})'
                             : last.text));
 
                 return InkWell(
@@ -1233,33 +1254,40 @@ class _ChatsTabViewState extends State<ChatsTabView> {
                     padding: const EdgeInsets.symmetric(
                         horizontal: 16, vertical: 11),
                     child: Row(
-                      children: [
+                      children: <Widget>[
                         Container(
                           width: 52,
                           height: 52,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            gradient: LinearGradient(colors: room.colors),
+                            color: room.blankAvatar
+                                ? const Color(0xFF2A2F3A)
+                                : null,
+                            gradient: room.blankAvatar
+                                ? null
+                                : LinearGradient(colors: room.colors),
                           ),
                           alignment: Alignment.center,
-                          child: Text(
-                            room.title.characters.first,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 21,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
+                          child: room.blankAvatar
+                              ? null
+                              : Text(
+                                  room.title.characters.first,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 21,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                         ),
                         const SizedBox(width: 13),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
+                            children: <Widget>[
                               Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
-                                children: [
+                                children: <Widget>[
                                   Expanded(
                                     child: Text(
                                       room.title,
@@ -1279,8 +1307,8 @@ class _ChatsTabViewState extends State<ChatsTabView> {
                               ),
                               const SizedBox(height: 4),
                               Row(
-                                children: [
-                                  if (last.isMe) ...[
+                                children: <Widget>[
+                                  if (last.isMe) ...<Widget>[
                                     const Icon(Icons.done_all,
                                         size: 16, color: Color(0xFF3B82F6)),
                                     const SizedBox(width: 4),
@@ -1335,82 +1363,8 @@ class _ChatsTabViewState extends State<ChatsTabView> {
       ),
     );
   }
-
-  Widget _storyCircle({
-    required String title,
-    required String letter,
-    required bool isOwn,
-    required List<Color> colors,
-    required Color textColor,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: Column(
-          children: [
-            Stack(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(2.3),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: isOwn
-                        ? null
-                        : const LinearGradient(
-                            colors: [Color(0xFFFF9500), Color(0xFFEC4899)]),
-                    border: isOwn
-                        ? Border.all(
-                            color: Colors.grey.withOpacity(0.45), width: 1.5)
-                        : null,
-                  ),
-                  child: Container(
-                    width: 50,
-                    height: 50,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(colors: colors),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(letter,
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 19,
-                            fontWeight: FontWeight.w700)),
-                  ),
-                ),
-                if (isOwn)
-                  Positioned(
-                    right: 0,
-                    bottom: 0,
-                    child: Container(
-                      width: 19,
-                      height: 19,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF3B82F6),
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                            color: const Color(0xFF0A0D14), width: 1.5),
-                      ),
-                      child:
-                          const Icon(Icons.add, color: Colors.white, size: 13),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 5),
-            Text(title, style: TextStyle(fontSize: 11.5, color: textColor)),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
-// ============================================================================
-// ЭКРАН ПЕРЕПИСКИ (LIVE SUPABASE + ЛОКАЛЬНЫЙ FALLBACK)
-// ============================================================================
 class PochtaChatScreen extends StatefulWidget {
   final PochtaRoom room;
   final String myName;
@@ -1435,7 +1389,6 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
   final _inputCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
   Timer? _syncTimer;
-  String? _playingId;
   bool _typing = false;
 
   @override
@@ -1443,8 +1396,8 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
     super.initState();
     if (PochtaCloudApi.isLive) {
       _pullRemoteMessages();
-      _syncTimer =
-          Timer.periodic(const Duration(seconds: 2), (_) => _pullRemoteMessages());
+      _syncTimer = Timer.periodic(
+          const Duration(seconds: 2), (_) => _pullRemoteMessages());
     }
   }
 
@@ -1468,7 +1421,7 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
     setState(() {
       widget.room.demoMessages
         ..clear()
-        ..addAll(rows.map((r) {
+        ..addAll(rows.map((Map<String, dynamic> r) {
           final sender = (r['sender_name'] ?? 'Гость').toString();
           final type = (r['msg_type'] ?? 'text').toString();
           return PochtaMessage(
@@ -1476,10 +1429,7 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
             text: (r['text'] ?? '').toString(),
             time: _nowTime(),
             isMe: sender == widget.myName,
-            kind: type == 'sticker'
-                ? MsgKind.stickerHeart
-                : (type == 'voice' ? MsgKind.voice : MsgKind.text),
-            duration: type == 'voice' ? '0:08' : null,
+            kind: type == 'sticker' ? MsgKind.stickerHeart : MsgKind.text,
           );
         }));
     });
@@ -1489,9 +1439,8 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
   Future<void> _send({
     MsgKind kind = MsgKind.text,
     String? overrideText,
-    String? duration,
   }) async {
-    final txt = overrideText ?? _inputCtrl.text.trim();
+    final txt = (overrideText ?? _inputCtrl.text).trim();
     if (kind == MsgKind.text && txt.isEmpty) return;
     if (kind == MsgKind.text) _inputCtrl.clear();
 
@@ -1504,7 +1453,6 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
           time: _nowTime(),
           isMe: true,
           kind: kind,
-          duration: duration,
         ),
       );
     });
@@ -1516,22 +1464,19 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
         roomId: widget.room.roomId,
         senderName: widget.myName,
         text: txt,
-        msgType: kind == MsgKind.stickerHeart
-            ? 'sticker'
-            : (kind == MsgKind.voice ? 'voice' : 'text'),
+        msgType: kind == MsgKind.stickerHeart ? 'sticker' : 'text',
       );
-      _pullRemoteMessages();
+      await _pullRemoteMessages();
     } else {
-      // Демо-автоответ, если ключи Supabase ещё не вставлены
       setState(() => _typing = true);
-      Future.delayed(const Duration(milliseconds: 1300), () {
+      Future.delayed(const Duration(milliseconds: 1100), () {
         if (!mounted) return;
         setState(() {
           _typing = false;
           widget.room.demoMessages.add(
             PochtaMessage(
               sender: widget.room.title,
-              text: 'Принято! Сообщение доставлено в Pochta ✨',
+              text: 'Принято в Pochta!',
               time: _nowTime(),
               isMe: false,
             ),
@@ -1544,12 +1489,12 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
   }
 
   void _scrollBottom() {
-    Future.delayed(const Duration(milliseconds: 100), () {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollCtrl.hasClients) {
         _scrollCtrl.animateTo(
-          _scrollCtrl.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
+          _scrollCtrl.position.maxScrollExtent + 140,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
         );
       }
     });
@@ -1564,7 +1509,8 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
     final inBubble = isDark ? const Color(0xFF222630) : Colors.white;
 
     return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF0E121A) : const Color(0xFFEAECEF),
+      backgroundColor:
+          isDark ? const Color(0xFF0E121A) : const Color(0xFFEAECEF),
       appBar: AppBar(
         backgroundColor: barBg,
         elevation: 0.5,
@@ -1574,26 +1520,42 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
         ),
         titleSpacing: 0,
         title: Row(
-          children: [
-            CircleAvatar(
-              radius: 18,
-              backgroundColor: widget.room.colors.first,
-              child: Text(widget.room.title.characters.first,
-                  style: const TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.bold)),
+          children: <Widget>[
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: widget.room.blankAvatar
+                    ? const Color(0xFF2A2F3A)
+                    : widget.room.colors.first,
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: widget.room.blankAvatar
+                  ? null
+                  : Text(
+                      widget.room.title.characters.first,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(widget.room.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: textColor)),
+                children: <Widget>[
+                  Text(
+                    widget.room.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: textColor,
+                    ),
+                  ),
                   Text(
                     _typing ? 'печатает...' : widget.room.subtitle,
                     style: TextStyle(
@@ -1608,127 +1570,125 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
             ),
           ],
         ),
-        actions: [
+        actions: <Widget>[
           IconButton(
             icon: const Icon(CupertinoIcons.phone,
                 color: Color(0xFFFF9500), size: 22),
-            onPressed: () {
-              widget.onLogCall(false);
-              _openCallDialog(false);
-            },
+            onPressed: () => widget.onLogCall(false),
           ),
           IconButton(
             icon: const Icon(CupertinoIcons.video_camera,
                 color: Color(0xFFFF9500), size: 27),
-            onPressed: () {
-              widget.onLogCall(true);
-              _openCallDialog(true);
-            },
+            onPressed: () => widget.onLogCall(true),
           ),
         ],
       ),
       body: Stack(
-        children: [
+        children: <Widget>[
           Positioned.fill(
               child: CustomPaint(painter: _WallpaperPainter(isDark: isDark))),
           Column(
-            children: [
+            children: <Widget>[
               Expanded(
                 child: ListView.builder(
                   controller: _scrollCtrl,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                   itemCount: widget.room.demoMessages.length,
-                  itemBuilder: (context, idx) {
+                  itemBuilder: (BuildContext context, int idx) {
                     final m = widget.room.demoMessages[idx];
+                    final isLatest = idx == widget.room.demoMessages.length - 1;
+
+                    Widget bubble;
                     if (m.kind == MsgKind.stickerHeart) {
-                      return Align(
-                        alignment:
-                            m.isMe ? Alignment.centerRight : Alignment.centerLeft,
+                      bubble = Align(
+                        alignment: m.isMe
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
                         child: const Padding(
                           padding:
                               EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                          child: HeartEnvelopeSticker(),
+                          child: HeartEnvelopeSticker3D(),
+                        ),
+                      );
+                    } else {
+                      bubble = Align(
+                        alignment:
+                            m.isMe ? Alignment.centerRight : Alignment.centerLeft,
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 9),
+                          constraints: BoxConstraints(
+                              maxWidth:
+                                  MediaQuery.of(context).size.width * 0.78),
+                          decoration: BoxDecoration(
+                            color: m.isMe ? const Color(0xFFFF9500) : inBubble,
+                            borderRadius: BorderRadius.only(
+                              topLeft: const Radius.circular(18),
+                              topRight: const Radius.circular(18),
+                              bottomLeft: Radius.circular(m.isMe ? 18 : 4),
+                              bottomRight: Radius.circular(m.isMe ? 4 : 18),
+                            ),
+                            boxShadow: <BoxShadow>[
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.14),
+                                blurRadius: 8,
+                                offset: const Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: <Widget>[
+                              Flexible(
+                                child: Text(
+                                  m.text,
+                                  style: TextStyle(
+                                    fontSize: 15.5,
+                                    color: m.isMe ? Colors.white : textColor,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 7),
+                              Text(
+                                m.time,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: m.isMe
+                                      ? Colors.white.withValues(alpha: 0.85)
+                                      : subColor,
+                                ),
+                              ),
+                              if (m.isMe) ...<Widget>[
+                                const SizedBox(width: 3),
+                                const Icon(Icons.done_all,
+                                    size: 15, color: Colors.white),
+                              ],
+                            ],
+                          ),
                         ),
                       );
                     }
 
-                    return Align(
-                      alignment:
-                          m.isMe ? Alignment.centerRight : Alignment.centerLeft,
-                      child: Container(
-                        margin: const EdgeInsets.symmetric(vertical: 4),
-                        padding: m.kind == MsgKind.photo
-                            ? const EdgeInsets.all(6)
-                            : const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 9),
-                        constraints: BoxConstraints(
-                            maxWidth: MediaQuery.of(context).size.width * 0.78),
-                        decoration: BoxDecoration(
-                          color: m.isMe ? const Color(0xFFFF9500) : inBubble,
-                          borderRadius: BorderRadius.only(
-                            topLeft: const Radius.circular(18),
-                            topRight: const Radius.circular(18),
-                            bottomLeft: Radius.circular(m.isMe ? 18 : 4),
-                            bottomRight: Radius.circular(m.isMe ? 4 : 18),
+                    if (!isLatest) return bubble;
+
+                    return TweenAnimationBuilder<double>(
+                      key: ValueKey<int>(widget.room.demoMessages.length),
+                      tween: Tween<double>(begin: 0.0, end: 1.0),
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, double v, Widget? child) {
+                        return Opacity(
+                          opacity: v,
+                          child: Transform.translate(
+                            offset: Offset(0, (1 - v) * 12),
+                            child: child,
                           ),
-                        ),
-                        child: m.kind == MsgKind.photo
-                            ? _photoCard(m.time)
-                            : (m.kind == MsgKind.voice
-                                ? _voiceRow(idx, m, textColor, subColor)
-                                : Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      if (!m.isMe && widget.room.isGroup)
-                                        Padding(
-                                          padding:
-                                              const EdgeInsets.only(bottom: 3),
-                                          child: Text(
-                                            m.sender,
-                                            style: const TextStyle(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: Color(0xFFFF9500),
-                                            ),
-                                          ),
-                                        ),
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.end,
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              m.text,
-                                              style: TextStyle(
-                                                fontSize: 15.5,
-                                                color: m.isMe
-                                                    ? Colors.white
-                                                    : textColor,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 7),
-                                          Text(
-                                            m.time,
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: m.isMe
-                                                  ? Colors.white.withOpacity(0.85)
-                                                  : subColor,
-                                            ),
-                                          ),
-                                          if (m.isMe) ...[
-                                            const SizedBox(width: 3),
-                                            const Icon(Icons.done_all,
-                                                size: 15, color: Colors.white),
-                                          ],
-                                        ],
-                                      ),
-                                    ],
-                                  )),
-                      ),
+                        );
+                      },
+                      child: bubble,
                     );
                   },
                 ),
@@ -1739,12 +1699,12 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
                 child: SafeArea(
                   top: false,
                   child: Row(
-                    children: [
+                    children: <Widget>[
                       IconButton(
-                        icon: Icon(CupertinoIcons.paperclip,
+                        icon: Icon(CupertinoIcons.smiley,
                             color: subColor, size: 22),
-                        onPressed: () =>
-                            _send(kind: MsgKind.photo, overrideText: 'Фото'),
+                        onPressed: () => _send(
+                            kind: MsgKind.stickerHeart, overrideText: '💌'),
                       ),
                       Expanded(
                         child: Container(
@@ -1755,45 +1715,35 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
                                 : const Color(0xFFF3F4F6),
                             borderRadius: BorderRadius.circular(22),
                           ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _inputCtrl,
-                                  style:
-                                      TextStyle(color: textColor, fontSize: 15),
-                                  decoration: InputDecoration(
-                                    hintText: 'Сообщение...',
-                                    hintStyle: TextStyle(color: subColor),
-                                    border: InputBorder.none,
-                                  ),
-                                  onSubmitted: (_) => _send(),
-                                ),
-                              ),
-                              GestureDetector(
-                                onTap: () => _send(
-                                    kind: MsgKind.stickerHeart,
-                                    overrideText: '💌'),
-                                child: Icon(CupertinoIcons.smiley,
-                                    color: subColor, size: 22),
-                              ),
-                            ],
+                          child: TextField(
+                            controller: _inputCtrl,
+                            style: TextStyle(color: textColor, fontSize: 15),
+                            decoration: InputDecoration(
+                              hintText: 'Сообщение...',
+                              hintStyle: TextStyle(color: subColor),
+                              border: InputBorder.none,
+                            ),
+                            onSubmitted: (_) => _send(),
                           ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       GestureDetector(
                         onTap: () => _send(),
-                        onLongPress: () => _send(
-                            kind: MsgKind.voice,
-                            overrideText: '🎤 Голосовое',
-                            duration: '0:07'),
                         child: Container(
                           width: 42,
                           height: 42,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFFF9500),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFF9500),
                             shape: BoxShape.circle,
+                            boxShadow: <BoxShadow>[
+                              BoxShadow(
+                                color: const Color(0xFFFF9500)
+                                    .withValues(alpha: 0.4),
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
                           ),
                           child: const Icon(CupertinoIcons.paperplane_fill,
                               color: Colors.white, size: 19),
@@ -1809,133 +1759,93 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
       ),
     );
   }
-
-  Widget _voiceRow(
-      int index, PochtaMessage m, Color textColor, Color subColor) {
-    final playing = _playingId == '$index';
-    final bars = [8.0, 14.0, 20.0, 11.0, 18.0, 22.0, 9.0, 16.0, 19.0, 12.0, 15.0, 8.0];
-    return GestureDetector(
-      onTap: () => setState(() => _playingId = playing ? null : '$index'),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: m.isMe ? Colors.white : const Color(0xFFFF9500),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              playing ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill,
-              size: 15,
-              color: m.isMe ? const Color(0xFFFF9500) : Colors.white,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Row(
-            children: List.generate(bars.length, (i) {
-              return Container(
-                width: 2.6,
-                height: bars[i],
-                margin: const EdgeInsets.symmetric(horizontal: 1.5),
-                decoration: BoxDecoration(
-                  color: m.isMe
-                      ? Colors.white
-                      : (playing && i < 6
-                          ? const Color(0xFFFF9500)
-                          : textColor.withOpacity(0.65)),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              );
-            }),
-          ),
-          const SizedBox(width: 10),
-          Text(m.duration ?? '0:12',
-              style: TextStyle(
-                  fontSize: 12, color: m.isMe ? Colors.white : subColor)),
-        ],
-      ),
-    );
-  }
-
-  Widget _photoCard(String time) {
-    return Container(
-      width: 210,
-      height: 140,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        gradient: const LinearGradient(
-            colors: [Color(0xFF1E3A8A), Color(0xFFFF9500)]),
-      ),
-      alignment: Alignment.bottomRight,
-      padding: const EdgeInsets.all(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-            color: Colors.black54, borderRadius: BorderRadius.circular(6)),
-        child: Text(time,
-            style: const TextStyle(color: Colors.white, fontSize: 11)),
-      ),
-    );
-  }
-
-  void _openCallDialog(bool video) {
-    showCupertinoDialog(
-      context: context,
-      builder: (_) => CupertinoAlertDialog(
-        title: Text(video ? 'Видеозвонок Pochta' : 'Аудиозвонок Pochta'),
-        content: Text('Вызов ${widget.room.title}...'),
-        actions: [
-          CupertinoDialogAction(
-            isDestructiveAction: true,
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Завершить'),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
-class HeartEnvelopeSticker extends StatelessWidget {
-  const HeartEnvelopeSticker({super.key});
+class HeartEnvelopeSticker3D extends StatefulWidget {
+  const HeartEnvelopeSticker3D({super.key});
+
+  @override
+  State<HeartEnvelopeSticker3D> createState() => _HeartEnvelopeSticker3DState();
+}
+
+class _HeartEnvelopeSticker3DState extends State<HeartEnvelopeSticker3D>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulseCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _pulseCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 150,
-      height: 120,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          const Positioned(
-              left: 6,
-              top: 26,
-              child: Icon(CupertinoIcons.heart, color: Colors.white70, size: 16)),
-          const Positioned(
-              right: 8,
-              top: 12,
-              child: Icon(CupertinoIcons.heart_fill,
-                  color: Color(0xFFEF4444), size: 18)),
-          Transform.rotate(
-            angle: -0.14,
-            child: Container(
-              width: 104,
-              height: 74,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFF111827), width: 2.5),
-              ),
-              child: const Center(
-                child: Icon(CupertinoIcons.heart_fill,
-                    color: Color(0xFFEF4444), size: 32),
-              ),
+    return AnimatedBuilder(
+      animation: _pulseCtrl,
+      builder: (_, __) {
+        final scale = 1.0 + (_pulseCtrl.value - 0.5) * 0.06;
+        return Transform.scale(
+          scale: scale,
+          child: SizedBox(
+            width: 150,
+            height: 120,
+            child: Stack(
+              alignment: Alignment.center,
+              children: <Widget>[
+                const Positioned(
+                  left: 6,
+                  top: 26,
+                  child: Icon(CupertinoIcons.heart,
+                      color: Colors.white70, size: 16),
+                ),
+                const Positioned(
+                  right: 8,
+                  top: 12,
+                  child: Icon(CupertinoIcons.heart_fill,
+                      color: Color(0xFFEF4444), size: 18),
+                ),
+                Transform.rotate(
+                  angle: -0.14,
+                  child: Container(
+                    width: 104,
+                    height: 74,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: <Color>[Color(0xFFFFFFFF), Color(0xFFE5E7EB)],
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                          color: const Color(0xFF111827), width: 2.5),
+                      boxShadow: <BoxShadow>[
+                        BoxShadow(
+                          color: const Color(0xFFEF4444).withValues(alpha: 0.25),
+                          blurRadius: 18,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: const Center(
+                      child: Icon(CupertinoIcons.heart_fill,
+                          color: Color(0xFFEF4444), size: 32),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -1948,8 +1858,8 @@ class _WallpaperPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
       ..color = isDark
-          ? Colors.white.withOpacity(0.03)
-          : Colors.black.withOpacity(0.04)
+          ? Colors.white.withValues(alpha: 0.03)
+          : Colors.black.withValues(alpha: 0.04)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
 
@@ -1975,9 +1885,6 @@ class _WallpaperPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-// ============================================================================
-// ВКЛАДКА 2: КОНТАКТЫ
-// ============================================================================
 class ContactsTabView extends StatelessWidget {
   final List<PochtaRoom> rooms;
   final bool isDarkTheme;
@@ -1995,17 +1902,18 @@ class ContactsTabView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textColor = isDarkTheme ? Colors.white : const Color(0xFF111827);
-    final subColor = isDarkTheme ? const Color(0xFF9CA3AF) : const Color(0xFF4B5563);
+    final subColor =
+        isDarkTheme ? const Color(0xFF9CA3AF) : const Color(0xFF4B5563);
 
     return SafeArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+        children: <Widget>[
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
+              children: <Widget>[
                 Text('Контакты',
                     style: TextStyle(
                         fontSize: 32,
@@ -2022,14 +1930,16 @@ class ContactsTabView extends StatelessWidget {
                       builder: (_) => CupertinoAlertDialog(
                         title: const Text('Новый контакт'),
                         content: Column(
-                          children: [
+                          children: <Widget>[
                             const SizedBox(height: 10),
-                            CupertinoTextField(controller: n, placeholder: 'Имя'),
+                            CupertinoTextField(
+                                controller: n, placeholder: 'Имя'),
                             const SizedBox(height: 8),
-                            CupertinoTextField(controller: p, placeholder: 'Телефон'),
+                            CupertinoTextField(
+                                controller: p, placeholder: 'Телефон'),
                           ],
                         ),
-                        actions: [
+                        actions: <Widget>[
                           CupertinoDialogAction(
                               onPressed: () => Navigator.pop(context),
                               child: const Text('Отмена')),
@@ -2054,14 +1964,24 @@ class ContactsTabView extends StatelessWidget {
           Expanded(
             child: ListView.builder(
               itemCount: rooms.length,
-              itemBuilder: (context, idx) {
+              itemBuilder: (BuildContext context, int idx) {
                 final c = rooms[idx];
                 return ListTile(
                   onTap: () => onOpenRoom(c),
-                  leading: CircleAvatar(
-                    backgroundColor: c.colors.first,
-                    child: Text(c.title.characters.first,
-                        style: const TextStyle(color: Colors.white)),
+                  leading: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: c.blankAvatar
+                          ? const Color(0xFF2A2F3A)
+                          : c.colors.first,
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: c.blankAvatar
+                        ? null
+                        : Text(c.title.characters.first,
+                            style: const TextStyle(color: Colors.white)),
                   ),
                   title: Text(c.title,
                       style: TextStyle(
@@ -2079,24 +1999,23 @@ class ContactsTabView extends StatelessWidget {
   }
 }
 
-// ============================================================================
-// ВКЛАДКА 3: ЗВОНКИ
-// ============================================================================
 class CallsTabView extends StatelessWidget {
   final List<CallHistoryItem> calls;
   final bool isDarkTheme;
 
-  const CallsTabView({super.key, required this.calls, required this.isDarkTheme});
+  const CallsTabView(
+      {super.key, required this.calls, required this.isDarkTheme});
 
   @override
   Widget build(BuildContext context) {
     final textColor = isDarkTheme ? Colors.white : const Color(0xFF111827);
-    final subColor = isDarkTheme ? const Color(0xFF9CA3AF) : const Color(0xFF4B5563);
+    final subColor =
+        isDarkTheme ? const Color(0xFF9CA3AF) : const Color(0xFF4B5563);
 
     return SafeArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+        children: <Widget>[
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
             child: Text('Звонки',
@@ -2108,7 +2027,7 @@ class CallsTabView extends StatelessWidget {
           Expanded(
             child: ListView.builder(
               itemCount: calls.length,
-              itemBuilder: (context, idx) {
+              itemBuilder: (BuildContext context, int idx) {
                 final item = calls[idx];
                 return ListTile(
                   leading: CircleAvatar(
@@ -2125,7 +2044,9 @@ class CallsTabView extends StatelessWidget {
                   ),
                   subtitle: Text(item.time, style: TextStyle(color: subColor)),
                   trailing: Icon(
-                    item.isVideo ? CupertinoIcons.video_camera : CupertinoIcons.phone,
+                    item.isVideo
+                        ? CupertinoIcons.video_camera
+                        : CupertinoIcons.phone,
                     color: const Color(0xFFFF9500),
                   ),
                 );
@@ -2138,9 +2059,6 @@ class CallsTabView extends StatelessWidget {
   }
 }
 
-// ============================================================================
-// ВКЛАДКА 4: ПРОФИЛЬ И НАСТРОЙКИ
-// ============================================================================
 class ProfileSettingsTabView extends StatefulWidget {
   final bool isDarkTheme;
   final ValueChanged<bool> onToggleTheme;
@@ -2168,140 +2086,78 @@ class ProfileSettingsTabView extends StatefulWidget {
 }
 
 class _ProfileSettingsTabViewState extends State<ProfileSettingsTabView> {
-  bool _readReceipts = true;
-  bool _notifications = true;
-  double _cacheMb = 64.5;
-
-  final List<Color> _avatarColors = const [
+  final List<Color> _avatarColors = const <Color>[
     Color(0xFF2563EB),
     Color(0xFFFF9500),
     Color(0xFF10B981),
   ];
 
-  void _openEdit() {
-    final n = TextEditingController(text: widget.userName);
-    final a = TextEditingController(text: widget.userAbout);
-    final isDark = widget.isDarkTheme;
-    final txt = isDark ? Colors.white : const Color(0xFF111827);
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: isDark ? const Color(0xFF151A24) : Colors.white,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-            20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Редактировать профиль',
-                style: TextStyle(
-                    fontSize: 19, fontWeight: FontWeight.bold, color: txt)),
-            const SizedBox(height: 14),
-            TextField(
-                controller: n,
-                style: TextStyle(color: txt),
-                decoration: const InputDecoration(labelText: 'Имя')),
-            const SizedBox(height: 10),
-            TextField(
-                controller: a,
-                style: TextStyle(color: txt),
-                decoration: const InputDecoration(labelText: 'О себе')),
-            const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFF9500)),
-                onPressed: () {
-                  widget.onUpdateProfile(
-                      name: n.text.trim(), about: a.text.trim());
-                  Navigator.pop(ctx);
-                },
-                child: const Text('Сохранить',
-                    style: TextStyle(
-                        color: Colors.black, fontWeight: FontWeight.w600)),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final isDark = widget.isDarkTheme;
     final textColor = isDark ? Colors.white : const Color(0xFF111827);
-    final subColor = isDark ? const Color(0xFF9CA3AF) : const Color(0xFF4B5563);
-    final cardColor = isDark ? const Color(0xFF151A24) : Colors.white;
+    final subColor =
+        isDark ? const Color(0xFF9CA3AF) : const Color(0xFF4B5563);
 
     return SafeArea(
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
-        children: [
+        children: <Widget>[
           Text('Профиль',
               style: TextStyle(
                   fontSize: 32, fontWeight: FontWeight.w700, color: textColor)),
           const SizedBox(height: 14),
-          GestureDetector(
-            onTap: _openEdit,
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                  color: cardColor, borderRadius: BorderRadius.circular(20)),
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: () => widget.onUpdateProfile(
-                        avatar: (widget.avatarIndex + 1) % _avatarColors.length),
-                    child: CircleAvatar(
-                      radius: 32,
-                      backgroundColor: _avatarColors[widget.avatarIndex],
-                      child: Text(widget.userName.characters.first,
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 26,
-                              fontWeight: FontWeight.bold)),
-                    ),
+          LiquidGlassCard(
+            isDark: isDark,
+            borderRadius: 22,
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: <Widget>[
+                GestureDetector(
+                  onTap: () => widget.onUpdateProfile(
+                      avatar: (widget.avatarIndex + 1) % _avatarColors.length),
+                  child: CircleAvatar(
+                    radius: 32,
+                    backgroundColor: _avatarColors[widget.avatarIndex],
+                    child: Text(widget.userName.characters.first,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 26,
+                            fontWeight: FontWeight.bold)),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(widget.userName,
-                            style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700,
-                                color: textColor)),
-                        const Text('Онлайн',
-                            style: TextStyle(
-                                fontSize: 13,
-                                color: Color(0xFF22C55E),
-                                fontWeight: FontWeight.w600)),
-                        Text('${widget.userPhone} • ${widget.userAbout}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12.5, color: subColor)),
-                      ],
-                    ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(widget.userName,
+                          style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                              color: textColor)),
+                      const Text('Онлайн',
+                          style: TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFF22C55E),
+                              fontWeight: FontWeight.w600)),
+                      Text('${widget.userPhone} • ${widget.userAbout}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12.5, color: subColor)),
+                    ],
                   ),
-                  Icon(CupertinoIcons.chevron_forward, color: subColor, size: 18),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 16),
-          Container(
+          LiquidGlassCard(
+            isDark: isDark,
+            borderRadius: 20,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            decoration: BoxDecoration(
-                color: cardColor, borderRadius: BorderRadius.circular(18)),
             child: Row(
-              children: [
+              children: <Widget>[
                 const Icon(CupertinoIcons.moon_fill, color: Color(0xFFFF9500)),
                 const SizedBox(width: 12),
                 Expanded(
@@ -2318,87 +2174,24 @@ class _ProfileSettingsTabViewState extends State<ProfileSettingsTabView> {
               ],
             ),
           ),
-          const SizedBox(height: 16),
-          Container(
-            decoration: BoxDecoration(
-                color: cardColor, borderRadius: BorderRadius.circular(20)),
-            child: Column(
-              children: [
-                _tile(CupertinoIcons.hand_raised, const Color(0xFF06B6D4),
-                    'Конфиденциальность',
-                    trailing: _readReceipts ? 'Отчёты вкл.' : 'Выкл.',
-                    textColor: textColor,
-                    subColor: subColor,
-                    onTap: () => setState(() => _readReceipts = !_readReceipts)),
-                _tile(CupertinoIcons.bell, const Color(0xFFEF4444),
-                    'Уведомления',
-                    trailing: _notifications ? 'Вкл.' : 'Выкл.',
-                    textColor: textColor,
-                    subColor: subColor,
-                    onTap: () =>
-                        setState(() => _notifications = !_notifications)),
-                _tile(CupertinoIcons.circle_grid_3x3, const Color(0xFF10B981),
-                    'Данные и память',
-                    trailing: '${_cacheMb.toStringAsFixed(1)} МБ',
-                    textColor: textColor,
-                    subColor: subColor,
-                    isLast: true,
-                    onTap: () => setState(() => _cacheMb = 0.0)),
-              ],
-            ),
-          ),
           const SizedBox(height: 18),
           GestureDetector(
             onTap: widget.onLogout,
-            child: Container(
-              height: 48,
-              decoration: BoxDecoration(
-                  color: cardColor, borderRadius: BorderRadius.circular(18)),
-              alignment: Alignment.center,
-              child: const Text('Сменить аккаунт / Выйти',
-                  style: TextStyle(
-                      color: Color(0xFFEF4444),
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600)),
+            child: LiquidGlassCard(
+              isDark: isDark,
+              borderRadius: 20,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: const Center(
+                child: Text('Сменить аккаунт / Выйти',
+                    style: TextStyle(
+                        color: Color(0xFFEF4444),
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600)),
+              ),
             ),
           ),
         ],
       ),
-    );
-  }
-
-  Widget _tile(IconData icon, Color color, String title,
-      {String? trailing,
-      required Color textColor,
-      required Color subColor,
-      bool isLast = false,
-      required VoidCallback onTap}) {
-    return Column(
-      children: [
-        ListTile(
-          onTap: onTap,
-          leading: Container(
-            width: 30,
-            height: 30,
-            decoration: BoxDecoration(
-                color: color.withOpacity(0.18),
-                borderRadius: BorderRadius.circular(8)),
-            child: Icon(icon, color: color, size: 17),
-          ),
-          title: Text(title, style: TextStyle(color: textColor, fontSize: 15.5)),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (trailing != null)
-                Text(trailing, style: TextStyle(color: subColor, fontSize: 13.5)),
-              const SizedBox(width: 4),
-              Icon(CupertinoIcons.chevron_forward, color: subColor, size: 16),
-            ],
-          ),
-        ),
-        if (!isLast)
-          Divider(height: 1, indent: 58, color: subColor.withOpacity(0.18)),
-      ],
     );
   }
 }
