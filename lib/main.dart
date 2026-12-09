@@ -140,54 +140,51 @@ class PochtaCloudApi {
         'Content-Type': 'application/json',
         'Prefer': 'return=representation',
       };
-
-  static Future<List>> loadRoomMessages(String roomId) async {
-    if (!isLive) return [];
+  static Future<List>> loadRoomMessages(
+      String roomId) async {
     try {
       final uri = Uri.parse(
-        '$kSupabaseUrl/rest/v1/messages?room_id=eq.$roomId&order=id.asc&limit=120',
+        '$_supabaseUrl/rest/v1/messages?room_id=eq.${Uri.encodeComponent(roomId)}&order=created_at.asc',
       );
-      final response = await http.get(uri, headers: _headers);
-      if (response.statusCode == 200) {
-        final List decoded = jsonDecode(response.body);
-        return decoded.cast>();
+      final response = await http.get(
+        uri,
+        headers: _headers(),
+      );
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final dynamic decoded = jsonDecode(response.body);
+        if (decoded is List) {
+          return decoded
+              .whereType()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList();
+        }
       }
     } catch (_) {}
-    return [];
+    return >[];
   }
 
   static Future<bool> pushMessage({
     required String roomId,
-    required String senderName,
-    required String text,
-    String msgType = 'text',
+    required Map<String, dynamic> message,
   }) async {
-    if (!isLive) return false;
     try {
-      final uri = Uri.parse('$kSupabaseUrl/rest/v1/messages');
+      final uri = Uri.parse('$_supabaseUrl/rest/v1/messages');
       final response = await http.post(
         uri,
-        headers: _headers,
-        body: jsonEncode({
+        headers: {
+          ..._headers(),
+          'Prefer': 'return=minimal',
+        },
+        body: jsonEncode(<String, dynamic>{
           'room_id': roomId,
-          'sender_name': senderName,
-          'text': text,
-          'msg_type': msgType,
+          ...message,
         }),
       );
-      return response.statusCode == 200 || response.statusCode == 201;
+      return response.statusCode >= 200 && response.statusCode < 300;
     } catch (_) {
       return false;
     }
   }
-}
-
-// ============================================================================
-// ЭКРАН ПРИВЕТСТВИЯ И РЕГИСТРАЦИИ (РЕФЕРЕНС: ЛЕВЫЙ IPHONE)
-// ============================================================================
-class PochtaWelcomeAuthScreen extends StatefulWidget {
-  final Function(String name, String phone) onAuthorized;
-  const PochtaWelcomeAuthScreen({super.key, required this.onAuthorized});
 
   @override
   State<PochtaWelcomeAuthScreen> createState() =>
