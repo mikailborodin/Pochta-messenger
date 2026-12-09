@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/cupertino.dart';
@@ -28,7 +29,93 @@ void main() {
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(statusBarBrightness: Brightness.dark),
   );
-  runApp(const PochtaCommercialApp());
+  runApp(const PochtaReleaseCandidateApp());
+}
+
+class PochtaSoundEngine {
+  static final AudioPlayer _fxPlayer = AudioPlayer();
+  static final Map<String, String> _toneCache = <String, String>{};
+
+  static Future<void> playSend() => _playTone(key: 'send', freq: 740, ms: 90);
+  static Future<void> playReceive() =>
+      _playTone(key: 'recv', freq: 560, ms: 120);
+  static Future<void> playRecordToggle(bool start) => _playTone(
+        key: start ? 'rec_on' : 'rec_off',
+        freq: start ? 880 : 440,
+        ms: 85,
+      );
+
+  static Future<void> _playTone({
+    required String key,
+    required double freq,
+    required int ms,
+  }) async {
+    try {
+      String? filePath = _toneCache[key];
+      if (filePath == null || !File(filePath).existsSync()) {
+        final dir = await getTemporaryDirectory();
+        filePath = '${dir.path}/pochta_fx_$key.wav';
+        final bytes = _buildSineWav(frequencyHz: freq, durationMs: ms);
+        await File(filePath).writeAsBytes(bytes, flush: true);
+        _toneCache[key] = filePath;
+      }
+      await _fxPlayer.stop();
+      await _fxPlayer.play(DeviceFileSource(filePath));
+    } catch (_) {}
+  }
+
+  static Uint8List _buildSineWav({
+    required double frequencyHz,
+    required int durationMs,
+  }) {
+    const int sampleRate = 22050;
+    final int numSamples = (sampleRate * durationMs / 1000).round();
+    final int dataSize = numSamples * 2;
+    final ByteData header = ByteData(44);
+
+    header.setUint8(0, 0x52); // R
+    header.setUint8(1, 0x49); // I
+    header.setUint8(2, 0x46); // F
+    header.setUint8(3, 0x46); // F
+    header.setUint32(4, 36 + dataSize, Endian.little);
+    header.setUint8(8, 0x57); // W
+    header.setUint8(9, 0x41); // A
+    header.setUint8(10, 0x56); // V
+    header.setUint8(11, 0x45); // E
+    header.setUint8(12, 0x66); // f
+    header.setUint8(13, 0x6D); // m
+    header.setUint8(14, 0x74); // t
+    header.setUint8(15, 0x20); // ' '
+    header.setUint32(16, 16, Endian.little);
+    header.setUint16(20, 1, Endian.little);
+    header.setUint16(22, 1, Endian.little);
+    header.setUint32(24, sampleRate, Endian.little);
+    header.setUint32(28, sampleRate * 2, Endian.little);
+    header.setUint16(32, 2, Endian.little);
+    header.setUint16(34, 16, Endian.little);
+    header.setUint8(36, 0x64); // d
+    header.setUint8(37, 0x61); // a
+    header.setUint8(38, 0x74); // t
+    header.setUint8(39, 0x61); // a
+    header.setUint32(40, dataSize, Endian.little);
+
+    final Uint8List pcm = Uint8List(dataSize);
+    final ByteData pcmView = ByteData.view(pcm.buffer);
+
+    for (int i = 0; i < numSamples; i++) {
+      final double t = i / sampleRate;
+      final double envelope = math.sin(math.pi * (i / numSamples));
+      final double sample =
+          math.sin(2 * math.pi * frequencyHz * t) * envelope * 0.28;
+      final int intSample = (sample * 32767).round().clamp(-32768, 32767);
+      pcmView.setInt16(i * 2, intSample, Endian.little);
+    }
+
+    final BytesBuilder builder = BytesBuilder(copy: false);
+    builder.add(header.buffer.asUint8List());
+    builder.add(pcm);
+    return builder.toBytes();
+  }
 }
 
 class PochtaCloudApi {
@@ -60,7 +147,7 @@ class PochtaCloudApi {
         if (decoded is List) {
           return decoded
               .whereType()
-              .map((item) => Map<String, dynamic>.from(item))
+              .map((Map item) => Map<String, dynamic>.from(item))
               .toList();
         }
       }
@@ -94,15 +181,17 @@ class PochtaCloudApi {
   }
 }
 
-class PochtaCommercialApp extends StatefulWidget {
-  const PochtaCommercialApp({super.key});
+class PochtaReleaseCandidateApp extends StatefulWidget {
+  const PochtaReleaseCandidateApp({super.key});
 
   @override
-  State<PochtaCommercialApp> createState() => _PochtaCommercialAppState();
+  State<PochtaReleaseCandidateApp> createState() =>
+      _PochtaReleaseCandidateAppState();
 }
 
-class _PochtaCommercialAppState extends State<PochtaCommercialApp> {
+class _PochtaReleaseCandidateAppState extends State<PochtaReleaseCandidateApp> {
   bool _isDarkTheme = true;
+  bool _soundEnabled = true;
   String? _userName;
   String _userPhone = '+7 (999) 842-19-03';
   String _userAbout = 'На связи в Pochta';
@@ -124,6 +213,7 @@ class _PochtaCommercialAppState extends State<PochtaCommercialApp> {
       _userAbout = prefs.getString('pochta_user_about') ?? 'На связи в Pochta';
       _avatarIndex = prefs.getInt('pochta_avatar_idx') ?? 0;
       _isDarkTheme = prefs.getBool('pochta_dark_theme') ?? true;
+      _soundEnabled = prefs.getBool('pochta_sound_enabled') ?? true;
       _isReady = true;
     });
   }
@@ -142,6 +232,12 @@ class _PochtaCommercialAppState extends State<PochtaCommercialApp> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('pochta_dark_theme', val);
     setState(() => _isDarkTheme = val);
+  }
+
+  Future<void> _toggleSound(bool val) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('pochta_sound_enabled', val);
+    setState(() => _soundEnabled = val);
   }
 
   Future<void> _updateProfile({String? name, String? about, int? avatar}) async {
@@ -189,7 +285,9 @@ class _PochtaCommercialAppState extends State<PochtaCommercialApp> {
           ? PochtaWelcomeAuthScreen(onAuthorized: _completeAuth)
           : PochtaMainShell(
               isDarkTheme: _isDarkTheme,
+              soundEnabled: _soundEnabled,
               onToggleTheme: _toggleTheme,
+              onToggleSound: _toggleSound,
               userName: _userName!,
               userPhone: _userPhone,
               userAbout: _userAbout,
@@ -757,7 +855,9 @@ class CallHistoryItem {
 
 class PochtaMainShell extends StatefulWidget {
   final bool isDarkTheme;
+  final bool soundEnabled;
   final ValueChanged<bool> onToggleTheme;
+  final ValueChanged<bool> onToggleSound;
   final String userName;
   final String userPhone;
   final String userAbout;
@@ -768,7 +868,9 @@ class PochtaMainShell extends StatefulWidget {
   const PochtaMainShell({
     super.key,
     required this.isDarkTheme,
+    required this.soundEnabled,
     required this.onToggleTheme,
+    required this.onToggleSound,
     required this.userName,
     required this.userPhone,
     required this.userAbout,
@@ -975,6 +1077,7 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
           room: room,
           myName: widget.userName,
           isDarkTheme: widget.isDarkTheme,
+          soundEnabled: widget.soundEnabled,
           onChanged: () => setState(() {}),
           onLogCall: (bool isVideo) {
             setState(() {
@@ -1159,7 +1262,9 @@ class _PochtaMainShellState extends State<PochtaMainShell> {
       CallsTabView(calls: _calls, isDarkTheme: isDark),
       ProfileSettingsTabView(
         isDarkTheme: isDark,
+        soundEnabled: widget.soundEnabled,
         onToggleTheme: widget.onToggleTheme,
+        onToggleSound: widget.onToggleSound,
         userName: widget.userName,
         userPhone: widget.userPhone,
         userAbout: widget.userAbout,
@@ -1689,6 +1794,7 @@ class PochtaChatScreen extends StatefulWidget {
   final PochtaRoom room;
   final String myName;
   final bool isDarkTheme;
+  final bool soundEnabled;
   final VoidCallback onChanged;
   final ValueChanged<bool> onLogCall;
 
@@ -1697,6 +1803,7 @@ class PochtaChatScreen extends StatefulWidget {
     required this.room,
     required this.myName,
     required this.isDarkTheme,
+    required this.soundEnabled,
     required this.onChanged,
     required this.onLogCall,
   });
@@ -1752,6 +1859,9 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
   Future<void> _toggleVoiceRecording() async {
     if (_isRecording) {
       _recordTimer?.cancel();
+      if (widget.soundEnabled) {
+        await PochtaSoundEngine.playRecordToggle(false);
+      }
       final path = await _recorder.stop();
       final dur = _formatDuration(_recordSeconds < 1 ? 1 : _recordSeconds);
       setState(() {
@@ -1783,6 +1893,9 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
       );
 
       HapticFeedback.mediumImpact();
+      if (widget.soundEnabled) {
+        await PochtaSoundEngine.playRecordToggle(true);
+      }
       setState(() {
         _isRecording = true;
         _recordSeconds = 0;
@@ -1831,6 +1944,10 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
     if (kind == MsgKind.text) _inputCtrl.clear();
 
     HapticFeedback.lightImpact();
+    if (widget.soundEnabled) {
+      await PochtaSoundEngine.playSend();
+    }
+
     setState(() {
       widget.room.demoMessages.add(
         PochtaMessage(
@@ -1857,8 +1974,11 @@ class _PochtaChatScreenState extends State<PochtaChatScreen> {
       await _pullRemoteMessages();
     } else if (kind != MsgKind.voice) {
       setState(() => _typing = true);
-      Future.delayed(const Duration(milliseconds: 1100), () {
+      Future.delayed(const Duration(milliseconds: 1100), () async {
         if (!mounted) return;
+        if (widget.soundEnabled) {
+          await PochtaSoundEngine.playReceive();
+        }
         setState(() {
           _typing = false;
           widget.room.demoMessages.add(
@@ -2606,7 +2726,9 @@ class CallsTabView extends StatelessWidget {
 
 class ProfileSettingsTabView extends StatefulWidget {
   final bool isDarkTheme;
+  final bool soundEnabled;
   final ValueChanged<bool> onToggleTheme;
+  final ValueChanged<bool> onToggleSound;
   final String userName;
   final String userPhone;
   final String userAbout;
@@ -2617,7 +2739,9 @@ class ProfileSettingsTabView extends StatefulWidget {
   const ProfileSettingsTabView({
     super.key,
     required this.isDarkTheme,
+    required this.soundEnabled,
     required this.onToggleTheme,
+    required this.onToggleSound,
     required this.userName,
     required this.userPhone,
     required this.userAbout,
@@ -2762,20 +2886,46 @@ class _ProfileSettingsTabViewState extends State<ProfileSettingsTabView> {
             isDark: isDark,
             borderRadius: 20,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: Row(
+            child: Column(
               children: <Widget>[
-                const Icon(CupertinoIcons.moon_fill, color: Color(0xFFFF9500)),
-                const SizedBox(width: 12),
-                Expanded(
-                    child: Text('Тёмная тема',
-                        style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w500,
-                            color: textColor))),
-                CupertinoSwitch(
-                  value: isDark,
-                  activeTrackColor: const Color(0xFFFF9500),
-                  onChanged: widget.onToggleTheme,
+                Row(
+                  children: <Widget>[
+                    const Icon(CupertinoIcons.moon_fill,
+                        color: Color(0xFFFF9500)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                        child: Text('Тёмная тема',
+                            style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                                color: textColor))),
+                    CupertinoSwitch(
+                      value: isDark,
+                      activeTrackColor: const Color(0xFFFF9500),
+                      onChanged: widget.onToggleTheme,
+                    ),
+                  ],
+                ),
+                Divider(
+                    height: 12,
+                    color: isDark ? Colors.white12 : Colors.black12),
+                Row(
+                  children: <Widget>[
+                    const Icon(CupertinoIcons.speaker_2_fill,
+                        color: Color(0xFFFF9500)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                        child: Text('Звуки сообщений',
+                            style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                                color: textColor))),
+                    CupertinoSwitch(
+                      value: widget.soundEnabled,
+                      activeTrackColor: const Color(0xFFFF9500),
+                      onChanged: widget.onToggleSound,
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -2801,7 +2951,7 @@ class _ProfileSettingsTabViewState extends State<ProfileSettingsTabView> {
                   subColor: subColor,
                   onTap: () => _openInfoSheet(
                     'Конфиденциальность',
-                    'Локальное хранение данных в устройстве и защищённая синхронизация через Pochta.',
+                    'Локальное хранение данных в устройстве и синхронизация через Pochta.',
                   ),
                 ),
                 _menuRow(
@@ -2811,7 +2961,7 @@ class _ProfileSettingsTabViewState extends State<ProfileSettingsTabView> {
                   subColor: subColor,
                   onTap: () => _openInfoSheet(
                     'Уведомления',
-                    'Звук и бейджи непрочитанных сообщений активны для чатов Pochta.',
+                    'Звуковые сигналы и счётчики непрочитанных сообщений настраиваются в профиле.',
                   ),
                 ),
                 _menuRow(
@@ -2821,7 +2971,7 @@ class _ProfileSettingsTabViewState extends State<ProfileSettingsTabView> {
                   subColor: subColor,
                   onTap: () => _openInfoSheet(
                     'Данные и память',
-                    'Кэш сообщений, голосовых файлов и настроек сохранён в устройстве.',
+                    'Кэш сообщений, голосовых записей и звуковых эффектов хранится локально.',
                   ),
                 ),
                 _menuRow(
