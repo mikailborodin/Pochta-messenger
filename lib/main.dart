@@ -1,23 +1,35 @@
 
-import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
-void main() {
+import 'firebase_options.dart';
+
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+
   runApp(const PochtaApp());
 }
 
-// =====================================================
-// POCHTA BRAND
-// =====================================================
+// ======================================================
+// POCHTA — BRAND DESIGN
+// ======================================================
 
-const Color bg = Color(0xFF080B14);
-const Color surface = Color(0xFF111827);
-const Color surface2 = Color(0xFF20293A);
-const Color orange = Color(0xFFFF961A);
-const Color muted = Color(0xFF929CAF);
-const Color blue = Color(0xFF3478F6);
-const Color green = Color(0xFF35C879);
+class PochtaColors {
+  static const background = Color(0xFF080D1A);
+  static const surface = Color(0xFF111827);
+  static const surface2 = Color(0xFF202A3D);
+  static const orange = Color(0xFFFF9800);
+  static const orangeLight = Color(0xFFFFB52E);
+  static const white = Color(0xFFFFFFFF);
+  static const secondary = Color(0xFF9CA7BC);
+  static const blue = Color(0xFF3478F6);
+}
 
 class PochtaApp extends StatelessWidget {
   const PochtaApp({super.key});
@@ -25,41 +37,150 @@ class PochtaApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'POCHTA',
       debugShowCheckedModeBanner: false,
+      title: 'POCHTA',
       theme: ThemeData(
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: bg,
+        scaffoldBackgroundColor: PochtaColors.background,
+        fontFamily: 'SF Pro Display',
         colorScheme: const ColorScheme.dark(
-          primary: orange,
-          surface: surface,
+          primary: PochtaColors.orange,
+          surface: PochtaColors.surface,
         ),
         useMaterial3: true,
-        fontFamily: 'Roboto',
-        splashColor: orange.withOpacity(.12),
-        highlightColor: orange.withOpacity(.05),
       ),
-      home: const SplashScreen(),
+      home: const AuthGate(),
     );
   }
 }
 
-// =====================================================
-// ANIMATED SPLASH
-// =====================================================
+// ======================================================
+// AUTH GATE
+// ======================================================
 
-class SplashScreen extends StatefulWidget {
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const SplashScreen();
+        }
+
+        if (snapshot.hasData) {
+          return const PochtaHome();
+        }
+
+        return const WelcomeScreen();
+      },
+    );
+  }
+}
+
+// ======================================================
+// SPLASH SCREEN
+// ======================================================
+
+class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
 
   @override
-  State<SplashScreen> createState() => _SplashScreenState();
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      body: Center(
+        child: PochtaLogo(size: 105),
+      ),
+    );
+  }
 }
 
-class _SplashScreenState extends State<SplashScreen>
+// ======================================================
+// BRAND LOGO
+// ======================================================
+
+class PochtaLogo extends StatelessWidget {
+  final double size;
+
+  const PochtaLogo({super.key, this.size = 80});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: const Color(0xFF172238),
+        borderRadius: BorderRadius.circular(size * 0.25),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.5),
+            blurRadius: 25,
+            offset: const Offset(0, 12),
+          ),
+          BoxShadow(
+            color: PochtaColors.orange.withOpacity(0.12),
+            blurRadius: 25,
+          ),
+        ],
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Icon(
+            Icons.mail_rounded,
+            size: size * 0.72,
+            color: const Color(0xFFE7EAF5),
+          ),
+          Positioned(
+            top: size * 0.18,
+            child: ClipPath(
+              clipper: EnvelopeFlapClipper(),
+              child: Container(
+                width: size * 0.64,
+                height: size * 0.38,
+                color: PochtaColors.orange,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class EnvelopeFlapClipper extends CustomClipper<Path> {
+  @override
+  Path getClip(Size size) {
+    return Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width / 2, size.height)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(CustomClipper<Path> oldClipper) => false;
+}
+
+// ======================================================
+// WELCOME SCREEN
+// ======================================================
+
+class WelcomeScreen extends StatefulWidget {
+  const WelcomeScreen({super.key});
+
+  @override
+  State<WelcomeScreen> createState() => _WelcomeScreenState();
+}
+
+class _WelcomeScreenState extends State<WelcomeScreen>
     with SingleTickerProviderStateMixin {
   late AnimationController controller;
-  late Animation<double> scale;
-  late Animation<double> opacity;
+  late Animation<double> fade;
+  late Animation<Offset> slide;
 
   @override
   void initState() {
@@ -67,39 +188,25 @@ class _SplashScreenState extends State<SplashScreen>
 
     controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1600),
+      duration: const Duration(milliseconds: 1100),
     );
 
-    scale = CurvedAnimation(
+    fade = CurvedAnimation(
       parent: controller,
-      curve: Curves.elasticOut,
+      curve: Curves.easeOut,
     );
 
-    opacity = CurvedAnimation(
-      parent: controller,
-      curve: Curves.easeIn,
+    slide = Tween<Offset>(
+      begin: const Offset(0, 0.18),
+      end: Offset.zero,
+    ).animate(
+      CurvedAnimation(
+        parent: controller,
+        curve: Curves.easeOutCubic,
+      ),
     );
 
     controller.forward();
-
-    Timer(const Duration(milliseconds: 2600), () {
-      if (!mounted) return;
-
-      Navigator.pushReplacement(
-        context,
-        PageRouteBuilder(
-          transitionDuration: const Duration(milliseconds: 900),
-          pageBuilder: (_, animation, __) =>
-              const WelcomeScreen(),
-          transitionsBuilder: (_, animation, __, child) {
-            return FadeTransition(
-              opacity: animation,
-              child: child,
-            );
-          },
-        ),
-      );
-    });
   }
 
   @override
@@ -113,50 +220,107 @@ class _SplashScreenState extends State<SplashScreen>
     return Scaffold(
       body: Stack(
         children: [
-          const BrandBackground(),
-          Center(
-            child: AnimatedBuilder(
-              animation: controller,
-              builder: (_, child) {
-                return FadeTransition(
-                  opacity: opacity,
-                  child: ScaleTransition(
-                    scale: scale,
-                    child: child,
+          Positioned(
+            top: -140,
+            left: -120,
+            child: _glow(300, const Color(0xFF164A9A)),
+          ),
+          Positioned(
+            bottom: -100,
+            right: -120,
+            child: _glow(330, PochtaColors.orange),
+          ),
+          SafeArea(
+            child: FadeTransition(
+              opacity: fade,
+              child: SlideTransition(
+                position: slide,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  child: Column(
+                    children: [
+                      const Spacer(flex: 2),
+
+                      const PochtaLogo(size: 145),
+
+                      const SizedBox(height: 25),
+
+                      const Text(
+                        'Pochta',
+                        style: TextStyle(
+                          fontSize: 49,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -2,
+                        ),
+                      ),
+
+                      const SizedBox(height: 8),
+
+                      const Text(
+                        'Твои люди. Твои сообщения.\nТвой мир.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 17,
+                          height: 1.5,
+                          color: PochtaColors.secondary,
+                        ),
+                      ),
+
+                      const SizedBox(height: 22),
+
+                      Container(
+                        width: 170,
+                        height: 3,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [
+                              Colors.transparent,
+                              PochtaColors.orange,
+                              Colors.transparent,
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+
+                      const Spacer(flex: 2),
+
+                      PochtaButton(
+                        text: 'Начать',
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const PhoneScreen(),
+                            ),
+                          );
+                        },
+                      ),
+
+                      const SizedBox(height: 18),
+
+                      TextButton(
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const PhoneScreen(),
+                            ),
+                          );
+                        },
+                        child: const Text(
+                          'Войти',
+                          style: TextStyle(
+                            color: PochtaColors.secondary,
+                            decoration: TextDecoration.underline,
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 30),
+                    ],
                   ),
-                );
-              },
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const PochtaLogo(size: 130),
-                  const SizedBox(height: 25),
-                  const Text(
-                    'Pochta',
-                    style: TextStyle(
-                      fontSize: 48,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -2,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Твои люди. Твои сообщения. Твой мир.',
-                    style: TextStyle(
-                      color: muted,
-                      fontSize: 13,
-                    ),
-                  ),
-                  const SizedBox(height: 35),
-                  const SizedBox(
-                    width: 32,
-                    height: 32,
-                    child: CircularProgressIndicator(
-                      color: orange,
-                      strokeWidth: 2,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -164,285 +328,30 @@ class _SplashScreenState extends State<SplashScreen>
       ),
     );
   }
-}
 
-// =====================================================
-// BACKGROUND
-// =====================================================
-
-class BrandBackground extends StatelessWidget {
-  const BrandBackground({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        Positioned(
-          top: -180,
-          left: -140,
-          child: glow(350, blue.withOpacity(.20)),
-        ),
-        Positioned(
-          bottom: -180,
-          right: -130,
-          child: glow(380, orange.withOpacity(.16)),
-        ),
-        Positioned(
-          top: 0,
-          right: -180,
-          child: Transform.rotate(
-            angle: -.5,
-            child: Container(
-              width: 250,
-              height: 650,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    orange.withOpacity(.12),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget glow(double size, Color color) {
+  Widget _glow(double size, Color color) {
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: color,
-            blurRadius: 110,
-            spreadRadius: 35,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// =====================================================
-// LOGO
-// =====================================================
-
-class PochtaLogo extends StatelessWidget {
-  const PochtaLogo({super.key, this.size = 70});
-
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: const Color(0xFF161D2E),
-        borderRadius: BorderRadius.circular(size * .24),
-        border: Border.all(
-          color: Colors.white.withOpacity(.09),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(.5),
-            blurRadius: 25,
-            offset: const Offset(0, 10),
-          ),
-          BoxShadow(
-            color: orange.withOpacity(.12),
-            blurRadius: 30,
-          ),
-        ],
-      ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Icon(
-            Icons.mark_email_read_rounded,
-            size: size * .70,
-            color: const Color(0xFFE8EAF5),
-          ),
-          Positioned(
-            top: size * .15,
-            child: Icon(
-              Icons.mail_rounded,
-              size: size * .69,
-              color: orange,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// =====================================================
-// WELCOME SCREEN
-// =====================================================
-
-class WelcomeScreen extends StatelessWidget {
-  const WelcomeScreen({super.key});
-
-  void openAuth(BuildContext context, bool register) {
-    Navigator.push(
-      context,
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 500),
-        pageBuilder: (_, animation, __) =>
-            PhoneScreen(register: register),
-        transitionsBuilder: (_, animation, __, child) {
-          return SlideTransition(
-            position: Tween<Offset>(
-              begin: const Offset(0, .15),
-              end: Offset.zero,
-            ).animate(CurvedAnimation(
-              parent: animation,
-              curve: Curves.easeOutCubic,
-            )),
-            child: FadeTransition(
-              opacity: animation,
-              child: child,
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Stack(
-        children: [
-          const BrandBackground(),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 28),
-              child: Column(
-                children: [
-                  const Spacer(flex: 2),
-                  const PochtaLogo(size: 125),
-                  const SizedBox(height: 25),
-                  const Text(
-                    'Pochta',
-                    style: TextStyle(
-                      fontSize: 53,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -2,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Твои люди. Твои сообщения.\nТвой мир.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: muted,
-                      height: 1.5,
-                    ),
-                  ),
-                  const SizedBox(height: 23),
-                  Container(
-                    height: 3,
-                    width: 150,
-                    decoration: BoxDecoration(
-                      color: orange,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                  ),
-                  const Spacer(flex: 3),
-                  PrimaryButton(
-                    title: 'Начать',
-                    onPressed: () => openAuth(context, true),
-                  ),
-                  const SizedBox(height: 13),
-                  TextButton(
-                    onPressed: () => openAuth(context, false),
-                    child: const Text(
-                      'У меня уже есть аккаунт · Войти',
-                      style: TextStyle(
-                        color: Colors.white70,
-                        fontSize: 14,
-                        decoration: TextDecoration.underline,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 25),
-                  const Text(
-                    'Продолжая, вы соглашаетесь с условиями использования',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: muted,
-                      fontSize: 10,
-                    ),
-                  ),
-                  const SizedBox(height: 15),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// =====================================================
-// PRIMARY BUTTON
-// =====================================================
-
-class PrimaryButton extends StatelessWidget {
-  const PrimaryButton({
-    super.key,
-    required this.title,
-    required this.onPressed,
-  });
-
-  final String title;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      height: 57,
-      child: ElevatedButton(
-        onPressed: onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: orange,
-          foregroundColor: Colors.black,
-          elevation: 8,
-          shadowColor: orange.withOpacity(.25),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(30),
-          ),
-        ),
-        child: Text(
-          title,
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
+        gradient: RadialGradient(
+          colors: [
+            color.withOpacity(0.30),
+            color.withOpacity(0.0),
+          ],
         ),
       ),
     );
   }
 }
 
-// =====================================================
+// ======================================================
 // PHONE AUTHENTICATION
-// =====================================================
+// ======================================================
 
 class PhoneScreen extends StatefulWidget {
-  const PhoneScreen({super.key, required this.register});
-
-  final bool register;
+  const PhoneScreen({super.key});
 
   @override
   State<PhoneScreen> createState() => _PhoneScreenState();
@@ -450,576 +359,293 @@ class PhoneScreen extends StatefulWidget {
 
 class _PhoneScreenState extends State<PhoneScreen> {
   final phoneController = TextEditingController();
-  String countryCode = '+91';
+  final codeController = TextEditingController();
+
+  String? verificationId;
   bool loading = false;
-  String? error;
+  bool codeSent = false;
+
+  Future<void> sendCode() async {
+    final phone = phoneController.text.trim();
+
+    if (phone.length < 8) {
+      showMessage('Проверь номер телефона');
+      return;
+    }
+
+    setState(() => loading = true);
+
+    try {
+      await FirebaseAuth.instance.verifyPhoneNumber(
+        phoneNumber: phone,
+
+        verificationCompleted: (credential) async {
+          await FirebaseAuth.instance.signInWithCredential(credential);
+        },
+
+        verificationFailed: (exception) {
+          showMessage(exception.message ?? 'Ошибка авторизации');
+        },
+
+        codeSent: (id, token) {
+          if (!mounted) return;
+
+          setState(() {
+            verificationId = id;
+            codeSent = true;
+            loading = false;
+          });
+
+          showMessage('Код подтверждения отправлен');
+        },
+
+        codeAutoRetrievalTimeout: (id) {
+          verificationId = id;
+        },
+
+        timeout: const Duration(seconds: 60),
+      );
+    } catch (e) {
+      showMessage('Не удалось отправить код: $e');
+    }
+
+    if (mounted) setState(() => loading = false);
+  }
+
+  Future<void> verifyCode() async {
+    if (verificationId == null || codeController.text.trim().isEmpty) {
+      showMessage('Введите код из SMS');
+      return;
+    }
+
+    setState(() => loading = true);
+
+    try {
+      final credential = PhoneAuthProvider.credential(
+        verificationId: verificationId!,
+        smsCode: codeController.text.trim(),
+      );
+
+      final result =
+          await FirebaseAuth.instance.signInWithCredential(credential);
+
+      final user = result.user!;
+
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .set({
+        'uid': user.uid,
+        'phone': user.phoneNumber,
+        'lastSeen': FieldValue.serverTimestamp(),
+        'createdAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      showMessage('Неверный код или ошибка входа');
+    }
+
+    if (mounted) setState(() => loading = false);
+  }
+
+  void showMessage(String message) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
 
   @override
   void dispose() {
     phoneController.dispose();
-    super.dispose();
-  }
-
-  void continuePhone() async {
-    final phone = phoneController.text.trim();
-
-    if (phone.length < 7) {
-      setState(() => error = 'Введите корректный номер телефона');
-      return;
-    }
-
-    setState(() {
-      error = null;
-      loading = true;
-    });
-
-    await Future.delayed(const Duration(milliseconds: 700));
-
-    if (!mounted) return;
-
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => OtpScreen(
-          phone: '$countryCode $phone',
-        ),
-      ),
-    );
-
-    setState(() => loading = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Stack(
-        children: [
-          const BrandBackground(),
-          SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.all(25),
-              children: [
-                IconButton(
-                  alignment: Alignment.centerLeft,
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.arrow_back),
-                ),
-                const SizedBox(height: 35),
-                const PochtaLogo(size: 72),
-                const SizedBox(height: 30),
-                Text(
-                  widget.register ? 'Создать аккаунт' : 'С возвращением!',
-                  style: const TextStyle(
-                    fontSize: 29,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Введите номер телефона. Мы отправим вам код подтверждения.',
-                  style: TextStyle(
-                    color: muted,
-                    height: 1.5,
-                    fontSize: 14,
-                  ),
-                ),
-                const SizedBox(height: 38),
-                const Text(
-                  'Номер телефона',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Container(
-                      height: 58,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: surface2,
-                        borderRadius: BorderRadius.circular(15),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: countryCode,
-                          dropdownColor: surface,
-                          items: const [
-                            DropdownMenuItem(
-                              value: '+91',
-                              child: Text('🇮🇳 +91'),
-                            ),
-                            DropdownMenuItem(
-                              value: '+7',
-                              child: Text('🇷🇺 +7'),
-                            ),
-                            DropdownMenuItem(
-                              value: '+1',
-                              child: Text('🇺🇸 +1'),
-                            ),
-                            DropdownMenuItem(
-                              value: '+44',
-                              child: Text('🇬🇧 +44'),
-                            ),
-                            DropdownMenuItem(
-                              value: '+971',
-                              child: Text('🇦🇪 +971'),
-                            ),
-                          ],
-                          onChanged: (value) {
-                            if (value != null) {
-                              setState(() => countryCode = value);
-                            }
-                          },
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: phoneController,
-                        keyboardType: TextInputType.phone,
-                        decoration: InputDecoration(
-                          hintText: 'Номер телефона',
-                          filled: true,
-                          fillColor: surface2,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(15),
-                            borderSide: BorderSide.none,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (error != null) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    error!,
-                    style: const TextStyle(color: Colors.redAccent),
-                  ),
-                ],
-                const SizedBox(height: 25),
-                PrimaryButton(
-                  title: loading ? 'Подождите...' : 'Продолжить',
-                  onPressed: loading ? () {} : continuePhone,
-                ),
-                const SizedBox(height: 18),
-                const Text(
-                  'Мы используем ваш номер для защиты аккаунта и подтверждения личности.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: muted,
-                    fontSize: 11,
-                    height: 1.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// =====================================================
-// SMS OTP SCREEN
-// =====================================================
-
-class OtpScreen extends StatefulWidget {
-  const OtpScreen({super.key, required this.phone});
-
-  final String phone;
-
-  @override
-  State<OtpScreen> createState() => _OtpScreenState();
-}
-
-class _OtpScreenState extends State<OtpScreen> {
-  final codeController = TextEditingController();
-  bool loading = false;
-  String? error;
-  int seconds = 30;
-  Timer? timer;
-
-  @override
-  void initState() {
-    super.initState();
-    timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) return;
-      if (seconds > 0) {
-        setState(() => seconds--);
-      } else {
-        t.cancel();
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    timer?.cancel();
     codeController.dispose();
     super.dispose();
   }
 
-  Future<void> verify() async {
-    setState(() {
-      loading = true;
-      error = null;
-    });
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        iconTheme: const IconThemeData(color: Colors.white),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(25),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 25),
+            const PochtaLogo(size: 75),
+            const SizedBox(height: 30),
 
-    await Future.delayed(const Duration(milliseconds: 700));
+            Text(
+              codeSent ? 'Подтверждение' : 'Добро пожаловать',
+              style: const TextStyle(
+                fontSize: 30,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
 
-    if (!mounted) return;
+            const SizedBox(height: 12),
 
-    // DEMO ONLY.
-    // Real verification must use Firebase Phone Auth.
-    if (codeController.text.trim() == '123456') {
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(
-          builder: (_) => const ProfileSetupScreen(),
+            Text(
+              codeSent
+                  ? 'Введите код, отправленный на ваш номер'
+                  : 'Введите номер телефона для входа в POCHTA',
+              style: const TextStyle(
+                color: PochtaColors.secondary,
+                fontSize: 16,
+              ),
+            ),
+
+            const SizedBox(height: 35),
+
+            if (!codeSent)
+              _field(
+                controller: phoneController,
+                hint: '+7 900 000 00 00',
+                icon: Icons.phone_outlined,
+                type: TextInputType.phone,
+              )
+            else
+              _field(
+                controller: codeController,
+                hint: 'Код из SMS',
+                icon: Icons.lock_outline,
+                type: TextInputType.number,
+              ),
+
+            const SizedBox(height: 25),
+
+            PochtaButton(
+              text: loading
+                  ? 'Подождите...'
+                  : codeSent
+                      ? 'Подтвердить'
+                      : 'Продолжить',
+              onTap: loading
+                  ? null
+                  : codeSent
+                      ? verifyCode
+                      : sendCode,
+            ),
+
+            if (codeSent)
+              Center(
+                child: TextButton(
+                  onPressed: loading
+                      ? null
+                      : () {
+                          setState(() {
+                            codeSent = false;
+                            codeController.clear();
+                          });
+                        },
+                  child: const Text('Изменить номер'),
+                ),
+              ),
+          ],
         ),
-        (_) => false,
-      );
-    } else {
-      setState(() {
-        error = 'Неверный код. Попробуйте ещё раз.';
-        loading = false;
-      });
-    }
+      ),
+    );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Stack(
-        children: [
-          const BrandBackground(),
-          SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.all(25),
-              children: [
-                IconButton(
-                  alignment: Alignment.centerLeft,
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.arrow_back),
-                ),
-                const SizedBox(height: 35),
-                const Icon(
-                  Icons.mark_email_read_rounded,
-                  size: 75,
-                  color: orange,
-                ),
-                const SizedBox(height: 30),
-                const Text(
-                  'Подтверждение номера',
-                  style: TextStyle(
-                    fontSize: 27,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Введите шестизначный код, отправленный на ${widget.phone}',
-                  style: const TextStyle(
-                    color: muted,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 35),
-                TextField(
-                  controller: codeController,
-                  autofocus: true,
-                  keyboardType: TextInputType.number,
-                  maxLength: 6,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 28,
-                    letterSpacing: 14,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  decoration: InputDecoration(
-                    hintText: '••••••',
-                    counterText: '',
-                    filled: true,
-                    fillColor: surface2,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-                if (error != null) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    error!,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.redAccent),
-                  ),
-                ],
-                const SizedBox(height: 25),
-                PrimaryButton(
-                  title: loading ? 'Проверка...' : 'Подтвердить',
-                  onPressed: loading ? () {} : verify,
-                ),
-                const SizedBox(height: 22),
-                Center(
-                  child: TextButton(
-                    onPressed: seconds == 0
-                        ? () {
-                            setState(() => seconds = 30);
-                          }
-                        : null,
-                    child: Text(
-                      seconds == 0
-                          ? 'Отправить код повторно'
-                          : 'Повторная отправка через $seconds сек.',
-                      style: const TextStyle(color: orange),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 15),
-                const Text(
-                  'ДЕМО: код для проверки интерфейса — 123456.\nНастоящее SMS пока не отправляется.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: muted,
-                    fontSize: 11,
-                    height: 1.6,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+  Widget _field({
+    required TextEditingController controller,
+    required String hint,
+    required IconData icon,
+    required TextInputType type,
+  }) {
+    return TextField(
+      controller: controller,
+      keyboardType: type,
+      style: const TextStyle(color: Colors.white),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: const TextStyle(color: PochtaColors.secondary),
+        prefixIcon: Icon(icon, color: PochtaColors.orange),
+        filled: true,
+        fillColor: PochtaColors.surface2,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(17),
+          borderSide: BorderSide.none,
+        ),
       ),
     );
   }
 }
 
-// =====================================================
-// PROFILE SETUP
-// =====================================================
+// ======================================================
+// REUSABLE BUTTON
+// ======================================================
 
-class ProfileSetupScreen extends StatefulWidget {
-  const ProfileSetupScreen({super.key});
+class PochtaButton extends StatelessWidget {
+  final String text;
+  final VoidCallback? onTap;
 
-  @override
-  State<ProfileSetupScreen> createState() =>
-      _ProfileSetupScreenState();
-}
-
-class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
-  final nameController = TextEditingController();
-  final aboutController = TextEditingController();
-
-  @override
-  void dispose() {
-    nameController.dispose();
-    aboutController.dispose();
-    super.dispose();
-  }
-
-  void finish() {
-    if (nameController.text.trim().isEmpty) return;
-
-    currentName = nameController.text.trim();
-    currentAbout = aboutController.text.trim();
-
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (_) => const MainScreen()),
-      (_) => false,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Stack(
-        children: [
-          const BrandBackground(),
-          SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.all(25),
-              children: [
-                const SizedBox(height: 35),
-                const Text(
-                  'Добро пожаловать в POCHTA!',
-                  style: TextStyle(
-                    fontSize: 29,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Давайте создадим ваш профиль.',
-                  style: TextStyle(color: muted),
-                ),
-                const SizedBox(height: 35),
-                const Center(
-                  child: CircleAvatar(
-                    radius: 55,
-                    backgroundColor: surface2,
-                    child: Icon(
-                      Icons.add_a_photo_outlined,
-                      color: orange,
-                      size: 35,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 30),
-                const Text('Ваше имя'),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: nameController,
-                  decoration: const InputDecoration(
-                    hintText: 'Как вас зовут?',
-                    filled: true,
-                    fillColor: surface2,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                const Text('О себе'),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: aboutController,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    hintText: 'Расскажите немного о себе',
-                    filled: true,
-                    fillColor: surface2,
-                  ),
-                ),
-                const SizedBox(height: 30),
-                PrimaryButton(
-                  title: 'Завершить регистрацию',
-                  onPressed: finish,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-String currentName = 'Мой профиль';
-String currentAbout = 'В POCHTA';
-
-// =====================================================
-// CHAT MODEL
-// =====================================================
-
-class ChatMessage {
-  ChatMessage({
+  const PochtaButton({
+    super.key,
     required this.text,
-    required this.time,
-    required this.mine,
+    required this.onTap,
   });
 
-  String text;
-  String time;
-  bool mine;
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 58,
+      child: ElevatedButton(
+        onPressed: onTap,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: PochtaColors.orange,
+          foregroundColor: Colors.black,
+          disabledBackgroundColor: PochtaColors.surface2,
+          elevation: 5,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(30),
+          ),
+        ),
+        child: Text(
+          text,
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-class Chat {
-  Chat({
-    required this.name,
-    required this.avatar,
-    required this.last,
-    required this.time,
-    this.online = false,
-    this.unread = 0,
-    List<ChatMessage>? messages,
-  }) : messages = messages ?? [];
-
-  String name;
-  String avatar;
-  String last;
-  String time;
-  bool online;
-  int unread;
-  List<ChatMessage> messages;
-}
-
-final List<Chat> chats = [
-  Chat(
-    name: 'Алина ❤️',
-    avatar: 'А',
-    last: 'Я скучаю по тебе...',
-    time: '21:45',
-    online: true,
-    unread: 2,
-    messages: [
-      ChatMessage(
-        text: 'Я скучаю по тебе...',
-        time: '21:40',
-        mine: false,
-      ),
-      ChatMessage(
-        text: 'Я тоже ❤️',
-        time: '21:42',
-        mine: true,
-      ),
-      ChatMessage(
-        text: 'Скоро увидимся?',
-        time: '21:43',
-        mine: false,
-      ),
-      ChatMessage(
-        text: 'Обязательно ❤️',
-        time: '21:45',
-        mine: true,
-      ),
-    ],
-  ),
-  Chat(
-    name: 'Руслан',
-    avatar: 'Р',
-    last: 'Отлично, брат!',
-    time: '20:32',
-    unread: 1,
-  ),
-  Chat(
-    name: 'Мадина',
-    avatar: 'М',
-    last: 'Хорошо, спасибо!',
-    time: '19:18',
-  ),
-  Chat(
-    name: 'Артур',
-    avatar: 'А',
-    last: 'Давай встретимся?',
-    time: '17:50',
-  ),
-  Chat(
-    name: 'Семья',
-    avatar: 'С',
-    last: 'Фото',
-    time: '15:27',
-  ),
-];
-
-// =====================================================
+// ======================================================
 // MAIN APPLICATION
-// =====================================================
+// ======================================================
 
-class MainScreen extends StatefulWidget {
-  const MainScreen({super.key});
+class PochtaHome extends StatefulWidget {
+  const PochtaHome({super.key});
 
   @override
-  State<MainScreen> createState() => _MainScreenState();
+  State<PochtaHome> createState() => _PochtaHomeState();
 }
 
-class _MainScreenState extends State<MainScreen> {
-  int tab = 0;
-  String search = '';
+class _PochtaHomeState extends State<PochtaHome> {
+  int selectedTab = 0;
 
-  final titles = [
+  final screens = const [
+    ChatsScreen(),
+    ContactsScreen(),
+    CallsScreen(),
+    ProfileScreen(),
+  ];
+
+  final icons = const [
+    Icons.chat_bubble_rounded,
+    Icons.people_outline_rounded,
+    Icons.call_outlined,
+    Icons.person_outline_rounded,
+  ];
+
+  final labels = const [
     'Чаты',
     'Контакты',
     'Звонки',
@@ -1029,252 +655,220 @@ class _MainScreenState extends State<MainScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: AnimatedSwitcher(
+      body: SafeArea(
+        child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 250),
-          child: Text(
-            titles[tab],
-            key: ValueKey(tab),
-            style: const TextStyle(
-              fontSize: 26,
-              fontWeight: FontWeight.w900,
-            ),
+          child: KeyedSubtree(
+            key: ValueKey(selectedTab),
+            child: screens[selectedTab],
           ),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.search),
-            onPressed: _search,
-          ),
-          IconButton(
-            icon: const Icon(Icons.edit_square, color: orange),
-            onPressed: _newChat,
-          ),
-          const SizedBox(width: 5),
-        ],
-      ),
-      body: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 300),
-        transitionBuilder: (child, animation) {
-          return FadeTransition(
-            opacity: animation,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, .04),
-                end: Offset.zero,
-              ).animate(animation),
-              child: child,
-            ),
-          );
-        },
-        child: IndexedStack(
-          key: ValueKey(tab),
-          index: tab,
-          children: [
-            ChatsPage(onRefresh: () => setState(() {})),
-            ContactsPage(onRefresh: () => setState(() {})),
-            const CallsPage(),
-            const ProfilePage(),
-          ],
         ),
       ),
       bottomNavigationBar: SafeArea(
-        minimum: const EdgeInsets.fromLTRB(13, 5, 13, 9),
+        minimum: const EdgeInsets.fromLTRB(15, 5, 15, 10),
         child: Container(
           height: 68,
           decoration: BoxDecoration(
-            color: const Color(0xFF171E2D),
+            color: const Color(0xFF171F30),
             borderRadius: BorderRadius.circular(25),
-            border: Border.all(
-              color: Colors.white.withOpacity(.07),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(.35),
-                blurRadius: 20,
-                offset: const Offset(0, 5),
-              ),
-            ],
+            border: Border.all(color: Colors.white.withOpacity(0.06)),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _nav(Icons.chat_bubble, 'Чаты', 0),
-              _nav(Icons.people_outline, 'Контакты', 1),
-              _nav(Icons.call_outlined, 'Звонки', 2),
-              _nav(Icons.person_outline, 'Профиль', 3),
-            ],
+            children: List.generate(4, (index) {
+              final active = selectedTab == index;
+
+              return GestureDetector(
+                onTap: () => setState(() => selectedTab = index),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: active
+                        ? PochtaColors.orange.withOpacity(0.10)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        icons[index],
+                        size: 23,
+                        color: active
+                            ? PochtaColors.orange
+                            : PochtaColors.secondary,
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        labels[index],
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: active
+                              ? PochtaColors.orange
+                              : PochtaColors.secondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
           ),
         ),
       ),
     );
   }
-
-  Widget _nav(IconData icon, String title, int index) {
-    final active = tab == index;
-
-    return GestureDetector(
-      onTap: () => setState(() => tab = index),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
-        width: 72,
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        decoration: BoxDecoration(
-          color: active ? orange.withOpacity(.09) : Colors.transparent,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            AnimatedScale(
-              scale: active ? 1.12 : 1,
-              duration: const Duration(milliseconds: 220),
-              child: Icon(
-                icon,
-                color: active ? orange : muted,
-                size: 23,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 10,
-                color: active ? orange : muted,
-                fontWeight: active ? FontWeight.bold : FontWeight.normal,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _search() async {
-    final result = await showSearch<Chat?>(
-      context: context,
-      delegate: PochtaSearch(),
-    );
-
-    if (result != null && mounted) {
-      openChat(result);
-    }
-  }
-
-  void openChat(Chat chat) {
-    chat.unread = 0;
-
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ConversationPage(chat: chat),
-      ),
-    ).then((_) => setState(() {}));
-  }
-
-  void _newChat() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => const NewChatPage(),
-      ),
-    ).then((_) => setState(() {}));
-  }
 }
 
-// =====================================================
-// CHATS PAGE
-// =====================================================
+// ======================================================
+// CHATS SCREEN
+// ======================================================
 
-class ChatsPage extends StatefulWidget {
-  const ChatsPage({super.key, required this.onRefresh});
-
-  final VoidCallback onRefresh;
+class ChatsScreen extends StatefulWidget {
+  const ChatsScreen({super.key});
 
   @override
-  State<ChatsPage> createState() => _ChatsPageState();
+  State<ChatsScreen> createState() => _ChatsScreenState();
 }
 
-class _ChatsPageState extends State<ChatsPage> {
-  String query = '';
+class _ChatsScreenState extends State<ChatsScreen> {
+  final searchController = TextEditingController();
+  String search = '';
+
+  @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final filtered = chats.where((chat) {
-      return chat.name.toLowerCase().contains(query.toLowerCase());
-    }).toList();
+    final uid = FirebaseAuth.instance.currentUser!.uid;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 5, 16, 25),
+    return Column(
       children: [
-        TextField(
-          onChanged: (value) => setState(() => query = value),
-          decoration: InputDecoration(
-            hintText: 'Поиск',
-            prefixIcon: const Icon(Icons.search, color: muted),
-            filled: true,
-            fillColor: surface2,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(18),
-              borderSide: BorderSide.none,
-            ),
-          ),
-        ),
-        const SizedBox(height: 20),
-        const Text(
-          'Истории',
-          style: TextStyle(
-            color: muted,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 105,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+          child: Row(
             children: [
-              StoryAvatar(
-                name: 'Моя история',
-                letter: '+',
-                onTap: () => showNotice(context, 'Добавление истории'),
+              const Text(
+                'Чаты',
+                style: TextStyle(
+                  fontSize: 29,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-              ...chats.map(
-                (chat) => StoryAvatar(
-                  name: chat.name,
-                  letter: chat.avatar,
-                  onTap: () => Navigator.push(
+              const Spacer(),
+              IconButton(
+                onPressed: () {
+                  Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => StoryPage(name: chat.name),
+                      builder: (_) => const NewChatScreen(),
                     ),
-                  ),
+                  );
+                },
+                icon: const Icon(
+                  Icons.edit_square,
+                  color: PochtaColors.orange,
+                  size: 27,
                 ),
               ),
             ],
           ),
         ),
-        const Divider(color: Color(0xFF252D3D)),
-        ...filtered.map(
-          (chat) => ChatTile(
-            chat: chat,
-            onTap: () {
-              chat.unread = 0;
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ConversationPage(chat: chat),
-                ),
-              ).then((_) {
-                if (mounted) {
-                  setState(() {});
-                  widget.onRefresh();
-                }
-              });
-            },
-            onDelete: () {
-              setState(() => chats.remove(chat));
-              widget.onRefresh();
+
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: TextField(
+            controller: searchController,
+            onChanged: (value) => setState(() => search = value),
+            decoration: InputDecoration(
+              hintText: 'Поиск',
+              prefixIcon: const Icon(Icons.search),
+              filled: true,
+              fillColor: PochtaColors.surface2,
+              contentPadding: EdgeInsets.zero,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(25),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 17),
+
+        const StoriesRow(),
+
+        const Divider(color: Color(0xFF242D3C)),
+
+        Expanded(
+          child: StreamBuilder<QuerySnapshot>(
+            stream: FirebaseFirestore.instance
+                .collection('chats')
+                .where('participants', arrayContains: uid)
+                .orderBy('updatedAt', descending: true)
+                .snapshots(),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return const Center(
+                  child: Text('Ошибка загрузки чатов'),
+                );
+              }
+
+              if (!snapshot.hasData) {
+                return const Center(
+                  child: CircularProgressIndicator(
+                    color: PochtaColors.orange,
+                  ),
+                );
+              }
+
+              final docs = snapshot.data!.docs.where((doc) {
+                final data = doc.data() as Map<String, dynamic>;
+                final name = (data['title'] ?? '').toString().toLowerCase();
+                return name.contains(search.toLowerCase());
+              }).toList();
+
+              if (docs.isEmpty) {
+                return const Center(
+                  child: Text(
+                    'Здесь появятся ваши переписки',
+                    style: TextStyle(color: PochtaColors.secondary),
+                  ),
+                );
+              }
+
+              return ListView.builder(
+                itemCount: docs.length,
+                itemBuilder: (context, index) {
+                  final doc = docs[index];
+                  final data = doc.data() as Map<String, dynamic>;
+
+                  return ChatTile(
+                    title: data['title'] ?? 'Пользователь',
+                    message: data['lastMessage'] ?? '',
+                    chatId: doc.id,
+                    time: data['updatedAt'],
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ChatScreen(
+                            chatId: doc.id,
+                            title: data['title'] ?? 'Пользователь',
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
+              );
             },
           ),
         ),
@@ -1283,56 +877,116 @@ class _ChatsPageState extends State<ChatsPage> {
   }
 }
 
-// =====================================================
+// ======================================================
 // STORIES
-// =====================================================
+// ======================================================
 
-class StoryAvatar extends StatelessWidget {
-  const StoryAvatar({
-    super.key,
-    required this.name,
-    required this.letter,
-    required this.onTap,
-  });
-
-  final String name;
-  final String letter;
-  final VoidCallback onTap;
+class StoriesRow extends StatelessWidget {
+  const StoriesRow({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final uid = FirebaseAuth.instance.currentUser!.uid;
+
+    return SizedBox(
+      height: 105,
+      child: StreamBuilder<QuerySnapshot>(
+        stream: FirebaseFirestore.instance
+            .collection('stories')
+            .orderBy('createdAt', descending: true)
+            .limit(20)
+            .snapshots(),
+        builder: (context, snapshot) {
+          final stories = snapshot.data?.docs ?? [];
+
+          return ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 13),
+            children: [
+              _story(
+                'История',
+                null,
+                own: true,
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const CreateStoryScreen(),
+                    ),
+                  );
+                },
+              ),
+              ...stories.map((doc) {
+                final data = doc.data() as Map<String, dynamic>;
+
+                if (data['uid'] == uid) {
+                  return const SizedBox.shrink();
+                }
+
+                return _story(
+                  data['name'] ?? 'Пользователь',
+                  data['photoUrl'],
+                  onTap: () {
+                    showDialog(
+                      context: context,
+                      builder: (_) => AlertDialog(
+                        backgroundColor: PochtaColors.surface,
+                        title: Text(data['name'] ?? 'История'),
+                        content: const Text(
+                          'Просмотр историй будет подключён в модуле Stories.',
+                        ),
+                      ),
+                    );
+                  },
+                );
+              }),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _story(
+    String name,
+    String? photo, {
+    bool own = false,
+    VoidCallback? onTap,
+  }) {
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
-        width: 75,
+        width: 73,
         child: Column(
           children: [
             Container(
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: const SweepGradient(
-                  colors: [orange, blue, Colors.purple, orange],
+                border: Border.all(
+                  color: own ? PochtaColors.blue : PochtaColors.orange,
+                  width: 2,
                 ),
               ),
               child: CircleAvatar(
-                radius: 27,
-                backgroundColor: surface2,
-                child: Text(
-                  letter,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                radius: 25,
+                backgroundColor: PochtaColors.surface2,
+                backgroundImage:
+                    photo != null ? NetworkImage(photo) : null,
+                child: photo == null
+                    ? Icon(
+                        own ? Icons.add : Icons.person,
+                        color: PochtaColors.secondary,
+                      )
+                    : null,
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 5),
             Text(
               name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 10),
+              style: const TextStyle(fontSize: 11),
             ),
           ],
         ),
@@ -1341,781 +995,432 @@ class StoryAvatar extends StatelessWidget {
   }
 }
 
-// =====================================================
+// ======================================================
 // CHAT TILE
-// =====================================================
+// ======================================================
 
 class ChatTile extends StatelessWidget {
+  final String title;
+  final String message;
+  final String chatId;
+  final dynamic time;
+  final VoidCallback onTap;
+
   const ChatTile({
     super.key,
-    required this.chat,
+    required this.title,
+    required this.message,
+    required this.chatId,
+    required this.time,
     required this.onTap,
-    required this.onDelete,
   });
-
-  final Chat chat;
-  final VoidCallback onTap;
-  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
-    return Dismissible(
-      key: ObjectKey(chat),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 25),
-        color: Colors.red.withOpacity(.7),
-        child: const Icon(Icons.delete),
-      ),
-      onDismissed: (_) => onDelete(),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 28,
-                backgroundColor: avatarColor(chat.avatar),
-                child: Text(
-                  chat.avatar,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 13),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      chat.name,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      chat.last,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    chat.time,
-                    style: const TextStyle(
-                      color: muted,
-                      fontSize: 11,
-                    ),
-                  ),
-                  const SizedBox(height: 7),
-                  if (chat.unread > 0)
-                    CircleAvatar(
-                      radius: 10,
-                      backgroundColor: blue,
-                      child: Text(
-                        '${chat.unread}',
-                        style: const TextStyle(fontSize: 10),
-                      ),
-                    ),
-                ],
-              ),
-            ],
+    return ListTile(
+      onTap: onTap,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 17, vertical: 5),
+      leading: CircleAvatar(
+        radius: 27,
+        backgroundColor: PochtaColors.surface2,
+        child: Text(
+          title.isNotEmpty ? title[0].toUpperCase() : 'P',
+          style: const TextStyle(
+            color: PochtaColors.orange,
+            fontWeight: FontWeight.bold,
+            fontSize: 21,
           ),
         ),
+      ),
+      title: Text(
+        title,
+        style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
+      subtitle: Text(
+        message,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(color: PochtaColors.secondary),
+      ),
+      trailing: const Icon(
+        Icons.chevron_right,
+        color: PochtaColors.secondary,
       ),
     );
   }
 }
 
-// =====================================================
-// CONVERSATION PAGE
-// =====================================================
+// ======================================================
+// CHAT SCREEN
+// ======================================================
 
-class ConversationPage extends StatefulWidget {
-  const ConversationPage({super.key, required this.chat});
+class ChatScreen extends StatefulWidget {
+  final String chatId;
+  final String title;
 
-  final Chat chat;
+  const ChatScreen({
+    super.key,
+    required this.chatId,
+    required this.title,
+  });
 
   @override
-  State<ConversationPage> createState() => _ConversationPageState();
+  State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ConversationPageState extends State<ConversationPage> {
+class _ChatScreenState extends State<ChatScreen> {
   final controller = TextEditingController();
-  final scrollController = ScrollController();
 
-  void send() {
-    final value = controller.text.trim();
+  Future<void> sendMessage() async {
+    final text = controller.text.trim();
+    if (text.isEmpty) return;
 
-    if (value.isEmpty) return;
-
-    setState(() {
-      widget.chat.messages.add(
-        ChatMessage(
-          text: value,
-          time: TimeOfDay.now().format(context),
-          mine: true,
-        ),
-      );
-
-      widget.chat.last = value;
-      widget.chat.time = 'Сейчас';
-    });
+    final uid = FirebaseAuth.instance.currentUser!.uid;
+    final chat = FirebaseFirestore.instance
+        .collection('chats')
+        .doc(widget.chatId);
 
     controller.clear();
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (scrollController.hasClients) {
-        scrollController.animateTo(
-          scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      }
+    final batch = FirebaseFirestore.instance.batch();
+
+    final message = chat.collection('messages').doc();
+
+    batch.set(message, {
+      'id': message.id,
+      'senderId': uid,
+      'text': text,
+      'type': 'text',
+      'createdAt': FieldValue.serverTimestamp(),
     });
+
+    batch.update(chat, {
+      'lastMessage': text,
+      'updatedAt': FieldValue.serverTimestamp(),
+      'lastSenderId': uid,
+    });
+
+    await batch.commit();
   }
 
   @override
   void dispose() {
     controller.dispose();
-    scrollController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final chat = widget.chat;
+    final uid = FirebaseAuth.instance.currentUser!.uid;
 
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 0,
-        title: GestureDetector(
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => ContactPage(chat: chat),
-            ),
-          ),
-          child: Row(
-            children: [
-              CircleAvatar(
-                backgroundColor: avatarColor(chat.avatar),
-                child: Text(chat.avatar),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      chat.name,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      chat.online ? 'В сети' : 'был(а) недавно',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+        backgroundColor: PochtaColors.surface,
+        title: Text(widget.title),
         actions: [
           IconButton(
-            onPressed: () => showNotice(
-              context,
-              'Для реальных звонков подключим WebRTC',
-            ),
-            icon: const Icon(Icons.call, color: orange),
+            onPressed: () {},
+            icon: const Icon(Icons.call, color: PochtaColors.orange),
           ),
           IconButton(
-            onPressed: () => showNotice(
-              context,
-              'Видеозвонки подключим через WebRTC',
-            ),
-            icon: const Icon(Icons.videocam, color: orange),
-          ),
-          PopupMenuButton<String>(
-            onSelected: (value) {
-              if (value == 'clear') {
-                setState(() => chat.messages.clear());
-                chat.last = '';
-              }
-              if (value == 'info') {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ContactPage(chat: chat),
-                  ),
-                );
-              }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'info',
-                child: Text('Информация'),
-              ),
-              PopupMenuItem(
-                value: 'clear',
-                child: Text('Очистить чат'),
-              ),
-            ],
+            onPressed: () {},
+            icon: const Icon(Icons.videocam_outlined,
+                color: PochtaColors.orange),
           ),
         ],
       ),
       body: Column(
         children: [
           Expanded(
-            child: ListView.builder(
-              controller: scrollController,
-              padding: const EdgeInsets.all(14),
-              itemCount: chat.messages.length,
-              itemBuilder: (_, index) {
-                final message = chat.messages[index];
+            child: StreamBuilder<QuerySnapshot>(
+              stream: FirebaseFirestore.instance
+                  .collection('chats')
+                  .doc(widget.chatId)
+                  .collection('messages')
+                  .orderBy('createdAt')
+                  .snapshots(),
+              builder: (context, snapshot) {
+                if (!snapshot.hasData) {
+                  return const Center(
+                    child: CircularProgressIndicator(
+                      color: PochtaColors.orange,
+                    ),
+                  );
+                }
 
-                return MessageBubble(
-                  key: ObjectKey(message),
-                  message: message,
+                final messages = snapshot.data!.docs;
+
+                return ListView.builder(
+                  reverse: true,
+                  padding: const EdgeInsets.all(14),
+                  itemCount: messages.length,
+                  itemBuilder: (context, index) {
+                    final doc =
+                        messages[messages.length - 1 - index];
+                    final data = doc.data() as Map<String, dynamic>;
+                    final mine = data['senderId'] == uid;
+
+                    return Align(
+                      alignment: mine
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: Container(
+                        constraints: BoxConstraints(
+                          maxWidth:
+                              MediaQuery.of(context).size.width * 0.78,
+                        ),
+                        margin: const EdgeInsets.symmetric(vertical: 5),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          color: mine
+                              ? PochtaColors.orange
+                              : PochtaColors.surface2,
+                          borderRadius: BorderRadius.only(
+                            topLeft: const Radius.circular(19),
+                            topRight: const Radius.circular(19),
+                            bottomLeft: Radius.circular(mine ? 19 : 4),
+                            bottomRight: Radius.circular(mine ? 4 : 19),
+                          ),
+                        ),
+                        child: Text(
+                          data['text'] ?? '',
+                          style: TextStyle(
+                            color: mine ? Colors.black : Colors.white,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 );
               },
             ),
           ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 5, 8, 9),
-              child: Row(
-                children: [
-                  IconButton(
-                    onPressed: () => _attachments(context),
-                    icon: const Icon(
-                      Icons.attach_file,
-                      color: muted,
-                    ),
+
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 9, 12, 13),
+            color: PochtaColors.background,
+            child: Row(
+              children: [
+                IconButton(
+                  onPressed: () {},
+                  icon: const Icon(
+                    Icons.attach_file,
+                    color: PochtaColors.secondary,
                   ),
-                  Expanded(
-                    child: TextField(
-                      controller: controller,
-                      minLines: 1,
-                      maxLines: 5,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => send(),
-                      decoration: InputDecoration(
-                        hintText: 'Сообщение...',
-                        filled: true,
-                        fillColor: surface2,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 17,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(27),
-                          borderSide: BorderSide.none,
-                        ),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    minLines: 1,
+                    maxLines: 5,
+                    decoration: InputDecoration(
+                      hintText: 'Сообщение...',
+                      filled: true,
+                      fillColor: PochtaColors.surface2,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 17,
+                        vertical: 12,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(25),
+                        borderSide: BorderSide.none,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 7),
-                  CircleAvatar(
-                    backgroundColor: orange,
-                    radius: 24,
-                    child: IconButton(
-                      onPressed: send,
-                      icon: const Icon(
-                        Icons.send_rounded,
-                        color: Colors.black,
-                      ),
+                ),
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: sendMessage,
+                  child: Container(
+                    width: 46,
+                    height: 46,
+                    decoration: const BoxDecoration(
+                      color: PochtaColors.orange,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.send_rounded,
+                      color: Colors.black,
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ],
       ),
     );
   }
-
-  void _attachments(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: surface,
-      showDragHandle: true,
-      builder: (_) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Wrap(
-            spacing: 20,
-            runSpacing: 20,
-            children: [
-              attachment(Icons.photo, 'Галерея', blue),
-              attachment(Icons.camera_alt, 'Камера', orange),
-              attachment(Icons.insert_drive_file, 'Документ', green),
-              attachment(Icons.location_on, 'Геолокация', Colors.red),
-              attachment(Icons.person, 'Контакт', Colors.purple),
-              attachment(Icons.headphones, 'Аудио', Colors.teal),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget attachment(IconData icon, String title, Color color) {
-    return SizedBox(
-      width: 85,
-      child: Column(
-        children: [
-          CircleAvatar(
-            radius: 25,
-            backgroundColor: color.withOpacity(.15),
-            child: Icon(icon, color: color),
-          ),
-          const SizedBox(height: 7),
-          Text(title, style: const TextStyle(fontSize: 11)),
-        ],
-      ),
-    );
-  }
 }
 
-// =====================================================
-// ANIMATED MESSAGE
-// =====================================================
-
-class MessageBubble extends StatelessWidget {
-  const MessageBubble({
-    super.key,
-    required this.message,
-  });
-
-  final ChatMessage message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: message.mine
-          ? Alignment.centerRight
-          : Alignment.centerLeft,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0, end: 1),
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutBack,
-        builder: (_, value, child) {
-          return Transform.scale(
-            scale: value,
-            alignment: message.mine
-                ? Alignment.bottomRight
-                : Alignment.bottomLeft,
-            child: child,
-          );
-        },
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 290),
-          margin: const EdgeInsets.symmetric(vertical: 5),
-          padding: const EdgeInsets.fromLTRB(13, 10, 11, 7),
-          decoration: BoxDecoration(
-            color: message.mine ? orange : surface2,
-            borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(17),
-              topRight: const Radius.circular(17),
-              bottomLeft: Radius.circular(message.mine ? 17 : 4),
-              bottomRight: Radius.circular(message.mine ? 4 : 17),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                message.text,
-                style: TextStyle(
-                  color: message.mine ? Colors.black : Colors.white,
-                  fontSize: 15,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                message.time,
-                style: TextStyle(
-                  fontSize: 10,
-                  color: message.mine ? Colors.black54 : muted,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// =====================================================
-// CONTACTS
-// =====================================================
-
-class ContactsPage extends StatelessWidget {
-  const ContactsPage({super.key, required this.onRefresh});
-
-  final VoidCallback onRefresh;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        PrimaryButton(
-          title: 'Создать новый контакт',
-          onPressed: () => showNotice(
-            context,
-            'Добавление контактов подключим к серверу',
-          ),
-        ),
-        const SizedBox(height: 20),
-        const Text(
-          'Контакты',
-          style: TextStyle(
-            fontSize: 19,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 12),
-        ...chats.map(
-          (chat) => ListTile(
-            leading: CircleAvatar(
-              backgroundColor: avatarColor(chat.avatar),
-              child: Text(chat.avatar),
-            ),
-            title: Text(chat.name),
-            subtitle: Text(
-              chat.online ? 'В сети' : 'Не в сети',
-              style: const TextStyle(color: muted),
-            ),
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => ConversationPage(chat: chat),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// =====================================================
+// ======================================================
 // NEW CHAT
-// =====================================================
+// ======================================================
 
-class NewChatPage extends StatelessWidget {
-  const NewChatPage({super.key});
+class NewChatScreen extends StatefulWidget {
+  const NewChatScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Новый чат')),
-      body: ListView(
-        children: [
-          ListTile(
-            leading: const Icon(Icons.group_add, color: orange),
-            title: const Text('Новая группа'),
-            onTap: () => showNotice(context, 'Создание группы'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.person_add, color: orange),
-            title: const Text('Добавить контакт'),
-            onTap: () => showNotice(context, 'Добавление контакта'),
-          ),
-          const Divider(),
-          ...chats.map(
-            (chat) => ListTile(
-              leading: CircleAvatar(
-                backgroundColor: avatarColor(chat.avatar),
-                child: Text(chat.avatar),
-              ),
-              title: Text(chat.name),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ConversationPage(chat: chat),
-                ),
-              ),
-            ),
-          ),
-        ],
+  State<NewChatScreen> createState() => _NewChatScreenState();
+}
+
+class _NewChatScreenState extends State<NewChatScreen> {
+  final search = TextEditingController();
+
+  Future<void> openChat(
+    String uid,
+    String name,
+    String phone,
+  ) async {
+    final current = FirebaseAuth.instance.currentUser!.uid;
+
+    if (uid == current) return;
+
+    final ids = [current, uid]..sort();
+    final chatId = ids.join('_');
+
+    final ref =
+        FirebaseFirestore.instance.collection('chats').doc(chatId);
+
+    await ref.set({
+      'participants': ids,
+      'title': name,
+      'lastMessage': '',
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+
+    if (!mounted) return;
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatScreen(
+          chatId: chatId,
+          title: name,
+        ),
       ),
     );
-  }
-}
-
-// =====================================================
-// CALLS
-// =====================================================
-
-class CallsPage extends StatelessWidget {
-  const CallsPage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text(
-          'Недавние звонки',
-          style: TextStyle(
-            fontSize: 19,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 15),
-        ...chats.map(
-          (chat) => ListTile(
-            leading: CircleAvatar(
-              backgroundColor: avatarColor(chat.avatar),
-              child: Text(chat.avatar),
-            ),
-            title: Text(chat.name),
-            subtitle: const Text(
-              'История звонков',
-              style: TextStyle(color: muted),
-            ),
-            trailing: IconButton(
-              icon: const Icon(Icons.call, color: orange),
-              onPressed: () => showNotice(
-                context,
-                'Аудиозвонки подключим через WebRTC',
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// =====================================================
-// PROFILE
-// =====================================================
-
-class ProfilePage extends StatelessWidget {
-  const ProfilePage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        const SizedBox(height: 20),
-        const Center(
-          child: CircleAvatar(
-            radius: 48,
-            backgroundColor: surface2,
-            child: Icon(
-              Icons.person,
-              color: orange,
-              size: 48,
-            ),
-          ),
-        ),
-        const SizedBox(height: 15),
-        Center(
-          child: Text(
-            currentName,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
-        Center(
-          child: Text(
-            currentAbout,
-            style: const TextStyle(color: muted),
-          ),
-        ),
-        const SizedBox(height: 25),
-        _item(context, Icons.person_outline, 'Мой профиль'),
-        _item(context, Icons.lock_outline, 'Конфиденциальность'),
-        _item(context, Icons.security, 'Безопасность'),
-        _item(context, Icons.notifications_none, 'Уведомления'),
-        _item(context, Icons.chat, 'Настройки чатов'),
-        _item(context, Icons.storage, 'Данные и хранилище'),
-        _item(context, Icons.help_outline, 'Помощь'),
-        _item(context, Icons.info_outline, 'О приложении'),
-      ],
-    );
-  }
-
-  Widget _item(BuildContext context, IconData icon, String title) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(icon, color: orange),
-      title: Text(title),
-      trailing: const Icon(Icons.chevron_right, color: muted),
-      onTap: () => showNotice(context, title),
-    );
-  }
-}
-
-// =====================================================
-// CONTACT PROFILE
-// =====================================================
-
-class ContactPage extends StatelessWidget {
-  const ContactPage({super.key, required this.chat});
-
-  final Chat chat;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Информация о контакте')),
-      body: ListView(
-        padding: const EdgeInsets.all(25),
-        children: [
-          CircleAvatar(
-            radius: 52,
-            backgroundColor: avatarColor(chat.avatar),
-            child: Text(
-              chat.avatar,
-              style: const TextStyle(fontSize: 40),
-            ),
-          ),
-          const SizedBox(height: 18),
-          Center(
-            child: Text(
-              chat.name,
-              style: const TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          Center(
-            child: Text(
-              chat.online ? 'В сети' : 'Не в сети',
-              style: const TextStyle(color: muted),
-            ),
-          ),
-          const SizedBox(height: 30),
-          const ListTile(
-            leading: Icon(Icons.notifications, color: orange),
-            title: Text('Уведомления'),
-          ),
-          const ListTile(
-            leading: Icon(Icons.image, color: orange),
-            title: Text('Медиафайлы'),
-          ),
-          const ListTile(
-            leading: Icon(Icons.lock, color: orange),
-            title: Text('Шифрование'),
-          ),
-          const ListTile(
-            leading: Icon(Icons.block, color: Colors.red),
-            title: Text('Заблокировать'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// =====================================================
-// STORIES VIEWER
-// =====================================================
-
-class StoryPage extends StatefulWidget {
-  const StoryPage({super.key, required this.name});
-
-  final String name;
-
-  @override
-  State<StoryPage> createState() => _StoryPageState();
-}
-
-class _StoryPageState extends State<StoryPage>
-    with SingleTickerProviderStateMixin {
-  late AnimationController controller;
-
-  @override
-  void initState() {
-    super.initState();
-    controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 5),
-    )..forward();
-
-    controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed && mounted) {
-        Navigator.pop(context);
-      }
-    });
   }
 
   @override
   void dispose() {
-    controller.dispose();
+    search.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.black,
+      appBar: AppBar(title: const Text('Новый чат')),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(15),
+            child: TextField(
+              controller: search,
+              decoration: InputDecoration(
+                hintText: 'Поиск по номеру телефона',
+                prefixIcon: const Icon(Icons.search),
+                filled: true,
+                fillColor: PochtaColors.surface2,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+          Expanded(
+            child: StreamBuilder<QuerySnapshot>(
+              stream: FirebaseFirestore.instance
+                  .collection('users')
+                  .snapshots(),
+              builder: (context, snapshot) {
+                if (!snapshot.hasData) {
+                  return const Center(
+                    child: CircularProgressIndicator(),
+                  );
+                }
+
+                final users = snapshot.data!.docs.where((doc) {
+                  final data = doc.data() as Map<String, dynamic>;
+                  return (data['phone'] ?? '')
+                      .toString()
+                      .contains(search.text);
+                }).toList();
+
+                return ListView(
+                  children: users.map((doc) {
+                    final data = doc.data() as Map<String, dynamic>;
+                    final name = data['name'] ?? 'Пользователь';
+                    final phone = data['phone'] ?? '';
+
+                    return ListTile(
+                      leading: const CircleAvatar(
+                        backgroundColor: PochtaColors.surface2,
+                        child: Icon(Icons.person),
+                      ),
+                      title: Text(name),
+                      subtitle: Text(phone),
+                      onTap: () => openChat(
+                        doc.id,
+                        name,
+                        phone,
+                      ),
+                    );
+                  }).toList(),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ======================================================
+// CONTACTS
+// ======================================================
+
+class ContactsScreen extends StatelessWidget {
+  const ContactsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: PochtaColors.background,
       body: SafeArea(
-        child: Stack(
+        child: Column(
           children: [
-            Center(
-              child: Text(
-                widget.name,
-                style: const TextStyle(
-                  fontSize: 32,
-                  fontWeight: FontWeight.bold,
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Контакты',
+                  style: TextStyle(
+                    fontSize: 29,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ),
-            Positioned(
-              top: 12,
-              left: 12,
-              right: 12,
-              child: AnimatedBuilder(
-                animation: controller,
-                builder: (_, __) => LinearProgressIndicator(
-                  value: controller.value,
-                  backgroundColor: Colors.white24,
-                  color: orange,
-                ),
-              ),
+            const Icon(
+              Icons.people_outline,
+              size: 75,
+              color: PochtaColors.orange,
             ),
-            Positioned(
-              top: 28,
-              left: 15,
-              child: IconButton(
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.close),
-              ),
+            const SizedBox(height: 15),
+            const Text('Пользователи POCHTA'),
+            const SizedBox(height: 15),
+            Expanded(
+              child: NewChatScreen(),
             ),
           ],
         ),
@@ -2124,80 +1429,223 @@ class _StoryPageState extends State<StoryPage>
   }
 }
 
-// =====================================================
-// SEARCH
-// =====================================================
+// ======================================================
+// CALLS
+// ======================================================
 
-class PochtaSearch extends SearchDelegate<Chat?> {
-  @override
-  String get searchFieldLabel => 'Поиск в Pochta';
-
-  @override
-  List<Widget> buildActions(BuildContext context) => [
-        IconButton(
-          onPressed: () => query = '',
-          icon: const Icon(Icons.close),
-        ),
-      ];
+class CallsScreen extends StatelessWidget {
+  const CallsScreen({super.key});
 
   @override
-  Widget buildLeading(BuildContext context) => IconButton(
-        onPressed: () => close(context, null),
-        icon: const Icon(Icons.arrow_back),
-      );
-
-  @override
-  Widget buildResults(BuildContext context) => results(context);
-
-  @override
-  Widget buildSuggestions(BuildContext context) => results(context);
-
-  Widget results(BuildContext context) {
-    final found = chats.where((chat) {
-      return chat.name.toLowerCase().contains(query.toLowerCase()) ||
-          chat.last.toLowerCase().contains(query.toLowerCase());
-    }).toList();
-
-    return ListView(
-      children: found.map((chat) {
-        return ListTile(
-          leading: CircleAvatar(
-            backgroundColor: avatarColor(chat.avatar),
-            child: Text(chat.avatar),
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.call_outlined,
+            color: PochtaColors.orange,
+            size: 65,
           ),
-          title: Text(chat.name),
-          subtitle: Text(chat.last),
-          onTap: () => close(context, chat),
-        );
-      }).toList(),
+          SizedBox(height: 15),
+          Text(
+            'Звонки',
+            style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+          ),
+          SizedBox(height: 8),
+          Text(
+            'Здесь будет история звонков',
+            style: TextStyle(color: PochtaColors.secondary),
+          ),
+        ],
+      ),
     );
   }
 }
 
-// =====================================================
-// HELPERS
-// =====================================================
+// ======================================================
+// PROFILE
+// ======================================================
 
-Color avatarColor(String value) {
-  const colors = [
-    Color(0xFF344A70),
-    Color(0xFF665078),
-    Color(0xFF80543D),
-    Color(0xFF315D59),
-    Color(0xFF665E39),
-  ];
+class ProfileScreen extends StatelessWidget {
+  const ProfileScreen({super.key});
 
-  if (value.isEmpty) return surface2;
+  Future<void> logout() async {
+    await FirebaseAuth.instance.signOut();
+  }
 
-  return colors[value.codeUnitAt(0) % colors.length];
+  @override
+  Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser!;
+
+    return StreamBuilder<DocumentSnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .snapshots(),
+      builder: (context, snapshot) {
+        final data = snapshot.data?.data() as Map<String, dynamic>? ?? {};
+
+        return Padding(
+          padding: const EdgeInsets.all(25),
+          child: Column(
+            children: [
+              const SizedBox(height: 25),
+              const PochtaLogo(size: 75),
+              const SizedBox(height: 20),
+              const Text(
+                'Профиль',
+                style: TextStyle(
+                  fontSize: 29,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 30),
+              CircleAvatar(
+                radius: 48,
+                backgroundColor: PochtaColors.surface2,
+                child: const Icon(Icons.person, size: 48),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                data['name'] ?? 'Новый пользователь',
+                style: const TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 7),
+              Text(
+                user.phoneNumber ?? '',
+                style: const TextStyle(color: PochtaColors.secondary),
+              ),
+              const SizedBox(height: 30),
+              ListTile(
+                leading: const Icon(Icons.edit, color: PochtaColors.orange),
+                title: const Text('Редактировать профиль'),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const EditProfileScreen(),
+                    ),
+                  );
+                },
+              ),
+              const ListTile(
+                leading: Icon(Icons.lock_outline, color: PochtaColors.orange),
+                title: Text('Конфиденциальность'),
+              ),
+              const ListTile(
+                leading: Icon(Icons.notifications_none,
+                    color: PochtaColors.orange),
+                title: Text('Уведомления'),
+              ),
+              const Spacer(),
+              PochtaButton(
+                text: 'Выйти из аккаунта',
+                onTap: logout,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
-void showNotice(BuildContext context, String text) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(text),
-      backgroundColor: surface2,
-      behavior: SnackBarBehavior.floating,
-    ),
-  );
+// ======================================================
+// EDIT PROFILE
+// ======================================================
+
+class EditProfileScreen extends StatefulWidget {
+  const EditProfileScreen({super.key});
+
+  @override
+  State<EditProfileScreen> createState() => _EditProfileScreenState();
+}
+
+class _EditProfileScreenState extends State<EditProfileScreen> {
+  final name = TextEditingController();
+  bool loading = false;
+
+  Future<void> save() async {
+    final user = FirebaseAuth.instance.currentUser!;
+
+    if (name.text.trim().isEmpty) return;
+
+    setState(() => loading = true);
+
+    await FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .set({
+      'name': name.text.trim(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+
+    if (!mounted) return;
+
+    setState(() => loading = false);
+    Navigator.pop(context);
+  }
+
+  @override
+  void dispose() {
+    name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Редактировать профиль')),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            TextField(
+              controller: name,
+              decoration: InputDecoration(
+                hintText: 'Ваше имя',
+                filled: true,
+                fillColor: PochtaColors.surface2,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            PochtaButton(
+              text: loading ? 'Сохранение...' : 'Сохранить',
+              onTap: loading ? null : save,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ======================================================
+// CREATE STORY
+// ======================================================
+
+class CreateStoryScreen extends StatelessWidget {
+  const CreateStoryScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Новая история')),
+      body: const Center(
+        child: Text(
+          'Загрузка фотографий и видео будет добавлена '
+          'в модуль Stories с Firebase Storage.',
+          textAlign: TextAlign.center,
+        ),
+      ),
+    );
+  }
 }
