@@ -1,5 +1,5 @@
 name: pochta
-description: Pochta Messenger Commercial iOS Release
+description: Pochta Messenger iOS Release Candidate
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -13,7 +13,7 @@ dependencies:
   http: ^1.2.2
   shared_preferences: ^2.3.2
   audioplayers: ^6.1.0
-  record: ^5.2.0
+  record: ^6.1.1
   path_provider: ^2.1.5
   model_viewer_plus: ^1.7.2
 
