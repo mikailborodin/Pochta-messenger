@@ -1,6 +1,6 @@
 workflows:
-  ios-unsigned:
-    name: Build POCHTA 1.0 Final IPA
+  ios-pochta-unsigned:
+    name: Build POCHTA 1.0 Commercial IPA
     max_build_duration: 60
     environment:
       flutter: stable
@@ -8,9 +8,12 @@ workflows:
     scripts:
       - name: Create iOS project
         script: flutter create . --org com.mikailborodin --project-name pochta --platforms=ios
-      - name: Set App Display Name
+      - name: Configure iOS Info.plist
         script: |
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Pochta" ios/Runner/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Pochta" ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string Доступ к микрофону нужен для записи голосовых сообщений в Pochta." ios/Runner/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string Доступ к камере нужен для фото и видео в Pochta." ios/Runner/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string Доступ к галерее нужен для отправки изображений в Pochta." ios/Runner/Info.plist || true
       - name: Generate Pochta App Icon
         script: |
           python3 -c "
