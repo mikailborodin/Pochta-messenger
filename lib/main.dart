@@ -140,8 +140,7 @@ class PochtaCloudApi {
         'Content-Type': 'application/json',
         'Prefer': 'return=representation',
       };
- 
-  static Future<List>> loadRoomMessages(
+ static Future<List>> loadRoomMessages(
       String roomId) async {
     try {
       final uri = Uri.parse(
