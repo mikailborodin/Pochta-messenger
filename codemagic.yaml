@@ -1,7 +1,7 @@
 
 workflows:
   pochta-ios-test:
-    name: POCHTA 3.0 Full Test Fixed
+    name: POCHTA 3.1 Stability
     instance_type: mac_mini_m2
     max_build_duration: 60
 
@@ -10,88 +10,96 @@ workflows:
       xcode: latest
 
     scripts:
-      - name: Generate iOS project
+      - name: Prepare project
         script: |
           set -e
-          flutter create --platforms=ios --org ru.pochta --project-name pochta .
-
-      - name: Clean project
-        script: |
+          if [ ! -d ios ]; then
+            flutter create --platforms=ios --org ru.pochta --project-name pochta .
+          fi
           flutter clean
           flutter pub get
 
-      - name: Fix iOS deployment target
+      - name: Validate assets
         script: |
           set -e
+          for file in city stadium avatar0 avatar1 avatar2 avatar3 avatar4 avatar5; do
+            test -s "assets/$file.jpg" || {
+              echo "Missing asset: assets/$file.jpg"
+              exit 1
+            }
+          done
 
+      - name: Fix iOS compatibility
+        script: |
           python3 <<'PY'
           from pathlib import Path
           import re
+          import plistlib
 
-          project = Path("ios/Runner.xcodeproj/project.pbxproj")
-
-          text = project.read_text()
-          text = re.sub(
+          p = Path("ios/Runner.xcodeproj/project.pbxproj")
+          p.write_text(re.sub(
               r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[^;]+;',
               'IPHONEOS_DEPLOYMENT_TARGET = 15.0;',
-              text
-          )
-          project.write_text(text)
+              p.read_text()
+          ))
 
-          podfile = Path("ios/Podfile")
-          text = podfile.read_text()
-
-          text = re.sub(
+          p = Path("ios/Podfile")
+          s = p.read_text()
+          s = re.sub(
               r"(?m)^\s*#?\s*platform\s+:ios\s*,.*$",
-              "",
-              text
+              "", s
           )
+          s = "platform :ios, '15.0'\n" + s
 
-          text = "platform :ios, '15.0'\n" + text
-
-          text = text.replace(
-              "flutter_additional_ios_build_settings(target)",
-              """flutter_additional_ios_build_settings(target)
+          marker = "flutter_additional_ios_build_settings(target)"
+          if "config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']" not in s:
+              s = s.replace(marker, marker + """
               target.build_configurations.each do |config|
                 config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
-              end"""
-          )
+              end
+              """)
+          p.write_text(s)
 
-          podfile.write_text(text)
-
-          print("iOS deployment target updated to 15.0")
+          p = Path("ios/Flutter/AppFrameworkInfo.plist")
+          if p.exists():
+              d = plistlib.loads(p.read_bytes())
+              d["MinimumOSVersion"] = "15.0"
+              p.write_bytes(plistlib.dumps(d))
           PY
 
-      - name: Install CocoaPods
+      - name: Install Pods
         script: |
-          set -e
           cd ios
-          rm -rf Pods Podfile.lock
-          pod install --repo-update
-          cd ..
+          pod install
 
-      - name: Analyze Dart code
+      - name: Analyze
         script: |
           flutter analyze --no-fatal-infos lib
 
-      - name: Build iOS release
+      - name: Build
         script: |
-          set -e
           flutter build ios --release --no-codesign
 
-      - name: Create IPA
+      - name: Verify and package
         script: |
           set -e
+
+          APP="build/ios/iphoneos/Runner.app"
+          ASSETS="$APP/Frameworks/App.framework/flutter_assets/assets"
+
+          test -f "$APP/Runner"
+          test -f "$APP/Frameworks/Flutter.framework/Flutter"
+          test -f "$APP/Frameworks/App.framework/App"
+
+          for file in city stadium avatar0 avatar1 avatar2 avatar3 avatar4 avatar5; do
+            test -s "$ASSETS/$file.jpg"
+          done
 
           rm -rf Payload
           mkdir -p Payload
-
-          ditto build/ios/iphoneos/Runner.app Payload/Runner.app
-
-          zip -qry POCHTA-3.0-Fixed.ipa Payload
-
-          ls -lh POCHTA-3.0-Fixed.ipa
+          ditto "$APP" Payload/Runner.app
+          zip -qry POCHTA-3.1-unsigned.ipa Payload
+          unzip -tq POCHTA-3.1-unsigned.ipa
 
     artifacts:
-      - POCHTA-3.0-Fixed.ipa
-      - build/ios/iphoneos/*.app
+      - POCHTA-3.1-unsigned.ipa
