@@ -1,6 +1,6 @@
 workflows:
   pochta-ios-test:
-    name: POCHTA 3.3 Fixed
+    name: POCHTA 3.3.1 Fixed
     instance_type: mac_mini_m2
     max_build_duration: 60
 
@@ -15,12 +15,11 @@ workflows:
           flutter create --platforms=ios --org ru.pochta --project-name pochta .
           flutter pub get
 
-      - name: Configure iOS and UIScene
+      - name: Configure iOS deployment target
         script: |
           set -e
           python3 <<'PYCODE'
           from pathlib import Path
-          import plistlib
           import re
 
           p = Path('ios/Runner.xcodeproj/project.pbxproj')
@@ -31,18 +30,68 @@ workflows:
               s
           )
           p.write_text(s)
+          PYCODE
 
-          p = Path('ios/Podfile')
-          if p.exists():
-              s = p.read_text()
-              s = re.sub(
-                  r"(?m)^\s*#?\s*platform\s+:ios\s*,.*$",
-                  '',
-                  s
-              )
-              p.write_text("platform :ios, '15.0'\n" + s)
+          cat > ios/Podfile <<'RUBY'
+          platform :ios, '15.0'
+
+          ENV['COCOAPODS_DISABLE_STATS'] = 'true'
+
+          project 'Runner', {
+            'Debug' => :debug,
+            'Profile' => :release,
+            'Release' => :release,
+          }
+
+          def flutter_root
+            generated_xcode_build_settings_path = File.expand_path(File.join('..', 'Flutter', 'Generated.xcconfig'), __FILE__)
+            unless File.exist?(generated_xcode_build_settings_path)
+              raise "#{generated_xcode_build_settings_path} must exist"
+            end
+
+            File.foreach(generated_xcode_build_settings_path) do |line|
+              matches = line.match(/FLUTTER_ROOT\=(.*)/)
+              return matches[1].strip if matches
+            end
+
+            raise "FLUTTER_ROOT not found"
+          end
+
+          require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), flutter_root)
+
+          flutter_ios_podfile_setup
+
+          target 'Runner' do
+            use_frameworks!
+            use_modular_headers!
+
+            flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+          end
+
+          post_install do |installer|
+            installer.pods_project.targets.each do |target|
+              flutter_additional_ios_build_settings(target)
+
+              target.build_configurations.each do |config|
+                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+              end
+            end
+
+            installer.pods_project.build_configurations.each do |config|
+              config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+            end
+          end
+          RUBY
+
+      - name: Configure UIScene lifecycle
+        script: |
+          set -e
+          python3 <<'PYCODE'
+          from pathlib import Path
+          import plistlib
 
           p = Path('ios/Runner/Info.plist')
+
           with p.open('rb') as f:
               info = plistlib.load(f)
 
@@ -89,7 +138,7 @@ workflows:
           }
           """)
 
-          print('UIScene configured successfully')
+          print('UIScene configured')
           PYCODE
 
       - name: Validate assets
@@ -103,10 +152,42 @@ workflows:
           done
           echo "All assets found"
 
+      - name: Clean and reinstall CocoaPods
+        script: |
+          set -e
+          flutter clean
+          flutter pub get
+          flutter build ios --config-only --release --no-codesign
+
+          cd ios
+          rm -rf Pods Podfile.lock
+          pod install --repo-update
+          cd ..
+
+      - name: Verify CocoaPods deployment target
+        script: |
+          set -e
+          python3 <<'PYCODE'
+          from pathlib import Path
+          import re
+
+          p = Path('ios/Pods/Pods.xcodeproj/project.pbxproj')
+          s = p.read_text()
+
+          s = re.sub(
+              r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[^;]+;',
+              'IPHONEOS_DEPLOYMENT_TARGET = 15.0;',
+              s
+          )
+
+          p.write_text(s)
+          print('CocoaPods deployment target verified')
+          PYCODE
+
       - name: Build iOS
         script: |
           set -e
-          flutter build ios --release --no-codesign
+          flutter build ios --release --no-codesign --build-name=3.3.1 --build-number=5
 
       - name: Verify application
         script: |
@@ -122,7 +203,7 @@ workflows:
 
           assert 'UIApplicationSceneManifest' in info
           assert info['CFBundleIdentifier'] == 'ru.pochta.pochta'
-          assert info['CFBundleShortVersionString'] == '3.3.0'
+          assert info['CFBundleShortVersionString'] == '3.3.1'
 
           print('Application configuration verified')
           PYCODE
@@ -133,7 +214,7 @@ workflows:
           rm -rf Payload
           mkdir -p Payload
           ditto build/ios/iphoneos/Runner.app Payload/Runner.app
-          zip -qry POCHTA-3.3-unsigned.ipa Payload
+          zip -qry POCHTA-3.3.1-unsigned.ipa Payload
 
     artifacts:
-      - POCHTA-3.3-unsigned.ipa
+      - POCHTA-3.3.1-unsigned.ipa
