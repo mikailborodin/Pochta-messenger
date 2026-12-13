@@ -1,0 +1,19 @@
+from pathlib import Path
+import plistlib
+
+p = Path('build/ios/iphoneos/Runner.app/Info.plist')
+
+with p.open('rb') as f:
+    info = plistlib.load(f)
+
+scene = info['UIApplicationSceneManifest'][
+    'UISceneConfigurations'
+]['UIWindowSceneSessionRoleApplication'][0]
+
+assert scene['UISceneDelegateClassName'] == 'FlutterSceneDelegate'
+assert scene['UISceneStoryboardFile'] == 'Main'
+assert 'UIMainStoryboardFile' not in info
+assert info['CFBundleShortVersionString'] == '3.3.0'
+assert info['CFBundleIdentifier'] == 'ru.pochta.pochta'
+
+print('Built application scene configuration verified')
