@@ -2,7 +2,7 @@
 name: pochta
 description: POCHTA offline test edition
 publish_to: none
-version: 2.0.0+1
+version: 3.0.0+1
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -10,9 +10,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  shared_preferences: 2.5.3
 
 flutter:
   uses-material-design: true
-
   assets:
     - assets/
