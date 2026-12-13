@@ -1,13 +1,11 @@
-
 import 'dart:ui';
 import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const orange = Color(0xffff7900);
-const dark = Color(0xff050910);
-const glass = Color(0xff20242d);
+const dark = Color(0xff05080d);
 
 late SharedPreferences prefs;
 
@@ -23,16 +21,59 @@ class Pochta extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    title: 'POCHTA',
     theme: ThemeData.dark(useMaterial3: true).copyWith(
       scaffoldBackgroundColor: dark,
       colorScheme: const ColorScheme.dark(
         primary: orange,
-        surface: glass,
+        surface: Color(0xff151c26),
       ),
     ),
     home: const Home(),
   );
+}
+
+// ФИРМЕННЫЕ СВЕТЯЩИЕСЯ ЛИНИИ
+
+class Lines extends CustomPainter {
+  @override
+  void paint(Canvas c, Size s) {
+    for (final k in [0, 1]) {
+      final p = Path()
+        ..moveTo(0, s.height * (k == 0 ? .23 : .83))
+        ..cubicTo(
+          s.width * .35,
+          s.height * (k == 0 ? .05 : .62),
+          s.width * .65,
+          s.height * (k == 0 ? .30 : .95),
+          s.width,
+          s.height * (k == 0 ? .08 : .69),
+        );
+
+      final color =
+          k == 0 ? const Color(0xff254467) : orange;
+
+      c.drawPath(
+        p,
+        Paint()
+          ..color = color.withOpacity(.22)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 15
+          ..maskFilter =
+              const MaskFilter.blur(BlurStyle.normal, 14),
+      );
+
+      c.drawPath(
+        p,
+        Paint()
+          ..color = color.withOpacity(.75)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant Lines oldDelegate) => false;
 }
 
 class Home extends StatefulWidget {
@@ -43,155 +84,266 @@ class Home extends StatefulWidget {
 }
 
 class _Home extends State<Home> {
-  int page = 0;
-  int tab = 0;
-  int filter = 0;
-  int active = 0;
+  int page = 0, tab = 0, filter = 0, active = 0;
 
-  String search = '';
+  bool archive = false;
+
+  String query = '';
   String profile = 'Пользователь';
-  String reply = '';
-
-  bool showArchive = false;
+  String bio = 'Важные люди рядом';
 
   final phone = TextEditingController();
   final code = TextEditingController();
-  final msg = TextEditingController();
+  final message = TextEditingController();
 
-  final names = [
+  final names = <String>[
     'Братья',
     'Руслан',
-    'Москва',
     'Амина',
     'Команда POCHTA',
-    'Динамо',
+    'Проект',
   ];
 
-  final previews = [
+  final kinds = <int>[2, 1, 1, 3, 2];
+
+  final previews = <String>[
     'Магомед: Будем в 19:00',
     'Скинь, пожалуйста, файл',
-    'Фото',
-    'Спасибо! ❤️',
-    'Добро пожаловать в POCHTA!',
-    'Игра в субботу, идём?',
+    'Спасибо!',
+    'Обновление 4.0 уже доступно',
+    'Встреча завтра в 12:00',
   ];
 
-  final times = [
-    '18:24',
-    '17:51',
-    '16:40',
-    '15:27',
-    '14:10',
-    '12:33',
-  ];
+  final chats = <String, List<String>>{};
 
-  final tabs = [
-    'Чаты',
-    'Звонки',
-    'Статусы',
-    'Настройки',
-  ];
-
-  final icons = [
-    Icons.chat_bubble,
-    Icons.call,
-    Icons.circle_outlined,
-    Icons.settings,
-  ];
-
-  final messages = <int, List<String>>{};
   final pinned = <int>{};
   final archived = <int>{};
   final muted = <int>{};
+  final read = <int>{};
+
   final statuses = <String>[];
   final calls = <String>[];
 
-  // ВОССТАНОВЛЕНИЕ ДАННЫХ
+  final settings = <String, bool>{};
+
+  final labels = [
+    'Чаты',
+    'Звонки',
+    'Статусы',
+    'Контакты',
+    'Профиль',
+  ];
+
+  final icons = [
+    Icons.chat_bubble_outline,
+    Icons.call_outlined,
+    Icons.circle_outlined,
+    Icons.people_outline,
+    Icons.person_outline,
+  ];
+
+  // ЛОКАЛЬНОЕ ХРАНЕНИЕ
 
   @override
   void initState() {
     super.initState();
 
+    page = prefs.getBool('betaLogin') == true ? 3 : 0;
+
     try {
       final d = jsonDecode(
-        prefs.getString('data') ?? '{}',
+        prefs.getString('betaData') ?? '{}',
       ) as Map<String, dynamic>;
 
-      for (final e in
-          (d['messages'] as Map<String, dynamic>? ?? {})
-              .entries) {
-        messages[int.parse(e.key)] =
-            List<String>.from(e.value as List);
-      }
-
-      names.addAll(
-        List<String>.from(d['names'] as List? ?? []),
-      );
+      names.addAll(List<String>.from(d['names'] ?? []));
+      kinds.addAll(List<int>.from(d['kinds'] ?? []));
 
       while (previews.length < names.length) {
         previews.add('Новый чат');
-        times.add('');
       }
 
-      pinned.addAll(
-        List<int>.from(d['pinned'] as List? ?? []),
-      );
+      for (final e in
+          (d['chats'] as Map? ?? {}).entries) {
+        chats[e.key.toString()] =
+            List<String>.from(e.value);
+      }
 
-      archived.addAll(
-        List<int>.from(d['archived'] as List? ?? []),
-      );
-
-      muted.addAll(
-        List<int>.from(d['muted'] as List? ?? []),
-      );
+      for (final e in {
+        'pinned': pinned,
+        'archived': archived,
+        'muted': muted,
+        'read': read,
+      }.entries) {
+        e.value.addAll(
+          List<int>.from(d[e.key] ?? []),
+        );
+      }
 
       statuses.addAll(
-        List<String>.from(d['statuses'] as List? ?? []),
+        List<String>.from(d['statuses'] ?? []),
       );
 
       calls.addAll(
-        List<String>.from(d['calls'] as List? ?? []),
+        List<String>.from(d['calls'] ?? []),
       );
 
-      profile =
-          d['profile'] as String? ?? 'Пользователь';
+      profile = d['profile'] ?? profile;
+      bio = d['bio'] ?? bio;
 
-      page = prefs.getBool('login') == true ? 3 : 0;
+      settings.addAll(
+        Map<String, bool>.from(d['settings'] ?? {}),
+      );
     } catch (_) {}
   }
 
-  // СОХРАНЕНИЕ ДАННЫХ
+  void save() => prefs.setString(
+    'betaData',
+    jsonEncode({
+      'names': names.skip(5).toList(),
+      'kinds': kinds.skip(5).toList(),
+      'chats': chats,
+      'pinned': pinned.toList(),
+      'archived': archived.toList(),
+      'muted': muted.toList(),
+      'read': read.toList(),
+      'statuses': statuses,
+      'calls': calls,
+      'profile': profile,
+      'bio': bio,
+      'settings': settings,
+    }),
+  );
 
-  void save() {
-    prefs.setString(
-      'data',
-      jsonEncode({
-        'messages': messages.map(
-          (k, v) => MapEntry(k.toString(), v),
-        ),
-        'names': names.skip(6).toList(),
-        'pinned': pinned.toList(),
-        'archived': archived.toList(),
-        'muted': muted.toList(),
-        'statuses': statuses,
-        'calls': calls,
-        'profile': profile,
-      }),
-    );
+  void go(int p) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => page = p);
   }
 
-  // ДИАЛОГ ВВОДА
+  // LIQUID GLASS
 
-  Future<String?> ask(String title) async {
-    String value = '';
+  Widget glass(
+    Widget child, {
+    bool hot = false,
+    double radius = 22,
+  }) => ClipRRect(
+    borderRadius: BorderRadius.circular(radius),
+    child: BackdropFilter(
+      filter: ImageFilter.blur(
+        sigmaX: 12,
+        sigmaY: 12,
+      ),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(radius),
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: hot
+                ? [
+                    const Color(0xffffa52d),
+                    orange,
+                    const Color(0xffed5100),
+                  ]
+                : [
+                    const Color(0xff303b49)
+                        .withOpacity(.8),
+                    const Color(0xff10151e)
+                        .withOpacity(.88),
+                  ],
+          ),
+          border: Border.all(
+            color: hot ? orange : Colors.white12,
+          ),
+        ),
+        child: child,
+      ),
+    ),
+  );
+
+  // ФИРМЕННЫЙ КОНВЕРТ
+
+  Widget logo([double size = 90]) => Icon(
+    Icons.mail_outline_rounded,
+    size: size,
+    color: orange,
+    shadows: const [
+      Shadow(
+        color: orange,
+        blurRadius: 24,
+      ),
+    ],
+  );
+
+  Widget action(
+    IconData i,
+    VoidCallback f, {
+    Color color = orange,
+  }) => IconButton(
+    onPressed: f,
+    icon: Icon(i, color: color),
+  );
+
+  Widget button(
+    String text,
+    VoidCallback f, {
+    bool hot = true,
+  }) => SizedBox(
+    width: double.infinity,
+    height: 48,
+    child: glass(
+      InkWell(
+        onTap: f,
+        child: Center(
+          child: Text(
+            text,
+            style: const TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: 16,
+            ),
+          ),
+        ),
+      ),
+      hot: hot,
+    ),
+  );
+
+  Widget avatar(int i, {double radius = 24}) =>
+      CircleAvatar(
+        radius: radius,
+        backgroundColor: const Color(0xff263342),
+        child: i == 3
+            ? logo(radius)
+            : kinds[i] == 2
+                ? Icon(
+                    Icons.group,
+                    color: orange,
+                    size: radius,
+                  )
+                : Text(
+                    names[i].isEmpty
+                        ? '?'
+                        : names[i].substring(0, 1),
+                    style: TextStyle(
+                      color: orange,
+                      fontSize: radius,
+                    ),
+                  ),
+      );
+
+  Future<String?> ask(
+    String title, [
+    String initial = '',
+  ]) async {
+    String v = initial;
 
     return showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
         title: Text(title),
-        content: TextField(
+        content: TextFormField(
+          initialValue: initial,
           autofocus: true,
-          onChanged: (v) => value = v,
+          onChanged: (s) => v = s,
         ),
         actions: [
           TextButton(
@@ -199,8 +351,7 @@ class _Home extends State<Home> {
             child: const Text('Отмена'),
           ),
           TextButton(
-            onPressed: () =>
-                Navigator.pop(c, value.trim()),
+            onPressed: () => Navigator.pop(c, v.trim()),
             child: const Text('Готово'),
           ),
         ],
@@ -208,257 +359,88 @@ class _Home extends State<Home> {
     );
   }
 
-  // СОЗДАНИЕ ЧАТА
-
-  Future<void> addChat() async {
-    final n = await ask('Название нового чата');
-
-    if (!mounted || n == null || n.isEmpty) return;
-
-    setState(() {
-      names.add(n);
-      previews.add('Новый чат');
-      times.add('');
-      filter = 0;
-      search = '';
-      showArchive = false;
-      tab = 0;
-    });
-
-    save();
-  }
-
-  void toggle(Set<int> set, int i) {
-    setState(() {
-      if (!set.add(i)) set.remove(i);
-    });
-
-    save();
-  }
-
-  // КОНТЕКСТНОЕ МЕНЮ ЧАТА
-
-  void chatMenu(int i) {
-    showModalBottomSheet(
-      context: context,
-      builder: (c) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final entry in <(String, Set<int>)>[
-              ('Закрепить / открепить', pinned),
-              ('Архивировать / вернуть', archived),
-              ('Без звука / со звуком', muted),
-            ])
-              ListTile(
-                title: Text(entry.$1),
-                onTap: () {
-                  Navigator.pop(c);
-                  toggle(entry.$2, i);
-                },
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ТЕСТОВЫЕ ЗВОНКИ
-
-  Future<void> demoCall(bool video) async {
-    setState(
-      () => calls.insert(
-        0,
-        '${names[active]} • ${video ? 'Видео' : 'Аудио'} • демо',
-      ),
-    );
-
-    save();
-
-    await showDialog<void>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(names[active]),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            avatar(active),
-            const SizedBox(height: 16),
-            const Text(
-              'Имитация звонка. Соединения нет.',
-            ),
-          ],
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(c),
-            child: const Text('Завершить'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ЗВОНКИ, СТАТУСЫ И НАСТРОЙКИ
-
-  Widget otherTab() => ListView(
-    children: tab == 1
-        ? [
-            const ListTile(
-              title: Text('История тестовых звонков'),
-            ),
-            for (final c in calls)
-              ListTile(
-                leading: const Icon(Icons.call),
-                title: Text(c),
-              ),
-          ]
-        : tab == 2
-            ? [
-                ListTile(
-                  leading: const Icon(
-                    Icons.add_circle,
-                    color: orange,
-                  ),
-                  title: const Text(
-                    'Добавить текстовый статус',
-                  ),
-                  onTap: () async {
-                    final v = await ask('Новый статус');
-
-                    if (!mounted ||
-                        v == null ||
-                        v.isEmpty) {
-                      return;
-                    }
-
-                    setState(
-                      () => statuses.insert(0, v),
-                    );
-
-                    save();
-                  },
-                ),
-                for (final s in statuses)
-                  ListTile(
-                    title: Text(s),
-                    onTap: () => showDialog<void>(
-                      context: context,
-                      builder: (c) => AlertDialog(
-                        content: Text(s),
-                        actions: [
-                          TextButton(
-                            onPressed: () =>
-                                Navigator.pop(c),
-                            child: const Text('Закрыть'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ]
-            : [
-                ListTile(
-                  leading: const Icon(Icons.person),
-                  title: Text(profile),
-                  subtitle: const Text('Изменить имя'),
-                  onTap: () async {
-                    final v = await ask('Имя');
-
-                    if (!mounted ||
-                        v == null ||
-                        v.isEmpty) {
-                      return;
-                    }
-
-                    setState(() => profile = v);
-                    save();
-                  },
-                ),
-                const ListTile(
-                  title: Text('POCHTA 3.0'),
-                  subtitle: Text(
-                    'Локальная тестовая версия • без сервера',
-                  ),
-                ),
-                ListTile(
-                  title: const Text('Выйти'),
-                  onTap: () {
-                    prefs.setBool('login', false);
-                    go(0);
-                  },
-                ),
-              ],
-  );
-
-  // НАВИГАЦИЯ
-
-  void go(int p) {
-    FocusManager.instance.primaryFocus?.unfocus();
-
-    setState(() => page = p);
-
-    if (p == 3) {
-      prefs.setBool('login', true);
-    }
-  }
-
   void notice(String s) =>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(s)),
       );
 
-  Widget avatar(int i) => CircleAvatar(
-    radius: 28,
-    backgroundImage: AssetImage(
-      'assets/avatar${i % 6}.jpg',
-    ),
-  );
+  // СОЗДАНИЕ ЧАТОВ, ГРУПП И КАНАЛОВ
 
-  Widget button(
-    String text,
-    VoidCallback action, {
-    bool primary = true,
-  }) => SizedBox(
-    width: double.infinity,
-    height: 52,
-    child: FilledButton(
-      style: FilledButton.styleFrom(
-        backgroundColor: primary ? orange : glass,
-        foregroundColor: Colors.white,
-      ),
-      onPressed: action,
-      child: Text(
-        text,
-        style: const TextStyle(fontSize: 17),
-      ),
-    ),
-  );
+  Future<void> create(int kind) async {
+    final n = await ask([
+      '',
+      'Новый контакт',
+      'Новая группа',
+      'Новый канал',
+    ][kind]);
 
-  @override
-  void dispose() {
-    phone.dispose();
-    code.dispose();
-    msg.dispose();
-    super.dispose();
+    if (!mounted || n == null || n.isEmpty) return;
+
+    setState(() {
+      names.add(n);
+      kinds.add(kind);
+      previews.add('Новый чат');
+      tab = 0;
+      filter = 0;
+      archive = false;
+      query = '';
+    });
+
+    save();
   }
 
-  // АНИМИРОВАННЫЕ ПЕРЕХОДЫ
+  void createMenu() => showModalBottomSheet(
+    context: context,
+    builder: (c) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final k in [1, 2, 3])
+            ListTile(
+              title: Text([
+                '',
+                'Новый контакт',
+                'Создать группу',
+                'Создать канал',
+              ][k]),
+              onTap: () {
+                Navigator.pop(c);
+                create(k);
+              },
+            ),
+        ],
+      ),
+    ),
+  );
+
+  void open(int i) {
+    setState(() {
+      active = i;
+      read.add(i);
+    });
+
+    save();
+    go(4);
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
       child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 260),
+        duration: const Duration(milliseconds: 200),
         child: KeyedSubtree(
           key: ValueKey(page),
           child: page == 0
               ? welcome()
-              : page == 1 || page == 2
+              : page < 3
                   ? auth()
                   : page == 4
-                      ? chat()
-                      : mainPage(),
+                      ? conversation()
+                      : page == 5
+                          ? details()
+                          : page == 6
+                              ? settingsPage()
+                              : mainPage(),
         ),
       ),
     ),
@@ -469,59 +451,41 @@ class _Home extends State<Home> {
   Widget welcome() => Stack(
     fit: StackFit.expand,
     children: [
-      Image.asset(
-        'assets/city.jpg',
-        fit: BoxFit.cover,
-        opacity: const AlwaysStoppedAnimation(.35),
-      ),
-      Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              dark,
-              Colors.transparent,
-              dark,
-            ],
-          ),
-        ),
-      ),
+      CustomPaint(painter: Lines()),
       Padding(
         padding: const EdgeInsets.all(28),
         child: Column(
           children: [
             const Spacer(),
-            const Icon(
-              Icons.mail_outline_rounded,
-              color: orange,
-              size: 126,
-            ),
+            logo(110),
+            const SizedBox(height: 18),
             const Text(
               'POCHTA',
               style: TextStyle(
-                fontSize: 48,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 3,
+                fontSize: 42,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 2,
               ),
             ),
-            const SizedBox(height: 20),
             const Text(
-              'Мессенджер\nдля важных людей',
+              'Твои люди. Твои сообщения.\nТвой мир.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 23),
+              style: TextStyle(
+                color: Colors.white70,
+                fontSize: 16,
+              ),
             ),
             const Spacer(),
             button('Начать', () => go(1)),
             const SizedBox(height: 12),
             button(
-              'Войти по номеру',
+              'Войти',
               () => go(1),
-              primary: false,
+              hot: false,
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 12),
             const Text(
-              'Тестовая версия • без реальных SMS',
+              '4.0 • Локальная Beta',
               style: TextStyle(color: Colors.white54),
             ),
           ],
@@ -532,469 +496,704 @@ class _Home extends State<Home> {
 
   // АВТОРИЗАЦИЯ
 
-  Widget auth() => Padding(
+  Widget auth() => ListView(
     padding: const EdgeInsets.all(24),
-    child: Column(
-      children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: IconButton(
-            onPressed: () => go(page - 1),
-            icon: const Icon(Icons.arrow_back_ios),
-          ),
+    children: [
+      Align(
+        alignment: Alignment.centerLeft,
+        child: action(
+          Icons.arrow_back_ios,
+          () => go(page - 1),
         ),
-        const Spacer(),
-        const Icon(
-          Icons.mail_outline,
-          color: orange,
-          size: 76,
+      ),
+      const SizedBox(height: 48),
+      logo(60),
+      const SizedBox(height: 20),
+      Text(
+        page == 1
+            ? 'Введите номер телефона'
+            : 'Код подтверждения',
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontSize: 24,
+          fontWeight: FontWeight.bold,
         ),
-        Text(
-          page == 1
-              ? 'Номер телефона'
-              : 'Код подтверждения',
-          style: const TextStyle(
-            fontSize: 28,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 20),
+      ),
+      const SizedBox(height: 12),
+      const Text(
+        'Тестовый вход • SMS не отправляется',
+        textAlign: TextAlign.center,
+      ),
+      const SizedBox(height: 24),
+      glass(
         TextField(
           controller: page == 1 ? phone : code,
           keyboardType: TextInputType.phone,
           decoration: InputDecoration(
-            filled: true,
+            border: InputBorder.none,
+            contentPadding: const EdgeInsets.all(16),
             hintText: page == 1
                 ? '+7 900 000 00 00'
                 : '123456',
           ),
         ),
-        const SizedBox(height: 12),
-        const Text(
-          'Демо: используйте вымышленный номер и код 123456',
-        ),
-        const SizedBox(height: 24),
-        button('Продолжить', () {
-          if (page == 1) {
-            if (phone.text
-                    .replaceAll(RegExp(r'\D'), '')
-                    .length < 10) {
-              notice('Введите тестовый номер');
-              return;
-            }
-
-            go(2);
-          } else if (code.text == '123456') {
-            go(3);
-          } else {
-            notice('Неверный тестовый код');
+      ),
+      const SizedBox(height: 24),
+      button('Продолжить', () {
+        if (page == 1) {
+          if (phone.text
+                  .replaceAll(RegExp(r'\D'), '')
+                  .length < 10) {
+            notice('Введите вымышленный номер');
+            return;
           }
-        }),
-        const Spacer(),
-      ],
-    ),
+          go(2);
+        } else if (code.text == '123456') {
+          prefs.setBool('betaLogin', true);
+          go(3);
+        } else {
+          notice('Тестовый код: 123456');
+        }
+      }),
+    ],
   );
 
-  // ГЛАВНЫЙ ЭКРАН
+  // ГЛАВНЫЙ ЭКРАН И НАВИГАЦИЯ
 
   Widget mainPage() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(18, 8, 12, 4),
         child: Row(
           children: [
-            const Icon(
-              Icons.mail_outline,
-              color: orange,
-              size: 40,
-            ),
-            const SizedBox(width: 8),
-            const Text(
-              'POCHTA',
-              style: TextStyle(
-                fontSize: 29,
-                fontWeight: FontWeight.w900,
+            Expanded(
+              child: Text(
+                tab == 0 && archive
+                    ? 'Архив'
+                    : labels[tab],
+                style: const TextStyle(
+                  fontSize: 30,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
-            const Spacer(),
-            IconButton(
-              onPressed: () => showSearch(),
-              icon: const Icon(Icons.search),
-            ),
-            IconButton(
-              onPressed: addChat,
-              icon: const Icon(Icons.add),
-            ),
+            if (tab == 0 || tab == 3)
+              action(Icons.edit_square, createMenu),
+            if (tab == 4)
+              action(
+                Icons.settings_outlined,
+                () => go(6),
+              ),
           ],
         ),
       ),
-      Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 18,
-        ),
-        child: Text(
-          tabs[tab],
-          style: const TextStyle(
-            fontSize: 34,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+      Expanded(
+        child: tab == 0
+            ? chatList()
+            : tab == 1
+                ? callList()
+                : tab == 2
+                    ? statusList()
+                    : tab == 3
+                        ? contacts()
+                        : profilePage(),
       ),
-
-      // ФИЛЬТРЫ ЧАТОВ
-
-      if (tab == 0) ...[
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: List.generate(
-              4,
-              (i) => Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 3,
-                ),
-                child: ChoiceChip(
-                  label: Text(
-                    ['Все', 'Личные', 'Группы', 'Каналы'][i],
-                  ),
-                  selected: filter == i,
-                  selectedColor: orange,
-                  showCheckmark: false,
-                  onSelected: (_) =>
-                      setState(() => filter = i),
-                ),
-              ),
-            ),
-          ),
-        ),
-
-        // АРХИВ
-
-        TextButton(
-          onPressed: () =>
-              setState(() => showArchive = !showArchive),
-          child: Text(
-            showArchive ? 'Все чаты' : 'Архив',
-          ),
-        ),
-
-        // СПИСОК ЧАТОВ
-
-        Expanded(
-          child: ListView(
-            children: [
-              for (final i in [
-                ...pinned,
-                ...List.generate(
-                  names.length,
-                  (i) => i,
-                ).where((i) => !pinned.contains(i)),
-              ])
-                if (archived.contains(i) == showArchive &&
-                    names[i]
-                        .toLowerCase()
-                        .contains(search.toLowerCase()) &&
-                    (filter == 0 ||
-                        filter == 1 && [1, 3].contains(i) ||
-                        filter == 2 && [0, 2, 5].contains(i) ||
-                        filter == 3 && i == 4))
-                  ListTile(
-                    leading: avatar(i),
-                    title: Text(
-                      names[i],
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    subtitle: Text(
-                      messages[i]?.isNotEmpty == true
-                          ? messages[i]!.last
-                          : previews[i],
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: Text(
-                      times[i],
-                      style: const TextStyle(
-                        color: Colors.white54,
-                      ),
-                    ),
-                    onLongPress: () => chatMenu(i),
-                    onTap: () {
-                      active = i;
-                      reply = '';
-                      go(4);
-                    },
-                  ),
-            ],
-          ),
-        ),
-      ] else
-        Expanded(child: otherTab()),
-
-      // LIQUID GLASS NAVIGATION
-
       Padding(
-        padding: const EdgeInsets.all(12),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(32),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(
-              sigmaX: 20,
-              sigmaY: 20,
-            ),
-            child: Container(
-              color: glass,
-              height: 76,
-              child: Row(
-                children: List.generate(
-                  4,
-                  (i) => Expanded(
-                    child: InkWell(
-                      onTap: () =>
-                          setState(() => tab = i),
-                      child: Column(
-                        mainAxisAlignment:
-                            MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            icons[i],
+        padding: const EdgeInsets.fromLTRB(12, 5, 12, 8),
+        child: glass(
+          SizedBox(
+            height: 65,
+            child: Row(
+              children: List.generate(
+                5,
+                (i) => Expanded(
+                  child: InkWell(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => tab = i);
+                    },
+                    child: Column(
+                      mainAxisAlignment:
+                          MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          icons[i],
+                          color: tab == i
+                              ? orange
+                              : Colors.white60,
+                          size: 23,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          labels[i],
+                          style: TextStyle(
+                            fontSize: 10,
                             color: tab == i
                                 ? orange
-                                : Colors.white54,
+                                : Colors.white70,
                           ),
-                          const SizedBox(height: 5),
-                          Text(
-                            tabs[i],
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: tab == i
-                                  ? orange
-                                  : Colors.white54,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
             ),
           ),
+          radius: 30,
         ),
       ),
     ],
   );
 
-  // ПОИСК
+  // СПИСОК ЧАТОВ
 
-  void showSearch() {
-    showDialog(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Поиск'),
-        content: TextField(
-          autofocus: true,
-          onChanged: (v) =>
-              setState(() => search = v),
+  Widget chatList() => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: glass(
+          TextField(
+            onChanged: (v) => setState(() => query = v),
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              hintText: 'Поиск',
+              border: InputBorder.none,
+              isDense: true,
+            ),
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              setState(() => search = '');
-              Navigator.pop(c);
-            },
-            child: const Text('Сбросить'),
+      ),
+      const SizedBox(height: 10),
+      Row(
+        children: List.generate(
+          4,
+          (i) => Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 4,
+              ),
+              child: glass(
+                InkWell(
+                  onTap: () => setState(() => filter = i),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 8,
+                    ),
+                    child: Center(
+                      child: Text(
+                        [
+                          'Все',
+                          'Личные',
+                          'Группы',
+                          'Каналы',
+                        ][i],
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ),
+                ),
+                hot: filter == i,
+              ),
+            ),
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: const Text('Готово'),
+        ),
+      ),
+      if (archived.isNotEmpty || archive)
+        TextButton(
+          onPressed: () => setState(
+            () => archive = !archive,
           ),
+          child: Text(archive ? 'Все чаты' : 'Архив'),
+        ),
+      Expanded(
+        child: ListView(
+          children: [
+            for (final i in [
+              ...pinned,
+              ...List.generate(names.length, (i) => i)
+                  .where((i) => !pinned.contains(i)),
+            ])
+              if (i < names.length &&
+                  archived.contains(i) == archive &&
+                  (filter == 0 || filter == kinds[i]) &&
+                  names[i].toLowerCase().contains(
+                    query.toLowerCase(),
+                  ))
+                ListTile(
+                  onTap: () => open(i),
+                  onLongPress: () => chatMenu(i),
+                  leading: avatar(i),
+                  title: Text(
+                    names[i],
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    chats['$i']?.isNotEmpty == true
+                        ? chats['$i']!.last
+                        : previews[i],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: Column(
+                    mainAxisAlignment:
+                        MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        [
+                          '18:24',
+                          '17:51',
+                          '16:40',
+                          '14:10',
+                          '12:33',
+                        ][i % 5],
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.white54,
+                        ),
+                      ),
+                      if (i < 2 && !read.contains(i))
+                        CircleAvatar(
+                          radius: 10,
+                          backgroundColor: orange,
+                          child: Text(
+                            i == 0 ? '3' : '1',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  void chatMenu(int i) => showModalBottomSheet(
+    context: context,
+    builder: (c) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final e in {
+            'Закрепить / открепить': pinned,
+            'Архив / вернуть': archived,
+            'Без звука / со звуком': muted,
+          }.entries)
+            ListTile(
+              title: Text(e.key),
+              onTap: () {
+                Navigator.pop(c);
+                setState(() {
+                  if (!e.value.add(i)) e.value.remove(i);
+                });
+                save();
+              },
+            ),
         ],
       ),
-    );
-  }
+    ),
+  );
 
-  // ОБЛАЧКА СООБЩЕНИЙ
+  // СТЕКЛЯННЫЕ СООБЩЕНИЯ
 
   Widget bubble(String text, bool mine) => Align(
     alignment: mine
         ? Alignment.centerRight
         : Alignment.centerLeft,
-    child: Container(
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      padding: const EdgeInsets.all(14),
-      constraints: const BoxConstraints(
-        maxWidth: 290,
-      ),
-      decoration: BoxDecoration(
-        color: mine ? orange : glass,
-        borderRadius: BorderRadius.circular(21),
-      ),
-      child: Text(
-        text,
-        style: const TextStyle(fontSize: 16),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: glass(
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(text),
+              Text(
+                mine ? 'Сейчас ✓✓' : '18:24',
+                style: const TextStyle(
+                  fontSize: 10,
+                  color: Colors.white70,
+                ),
+              ),
+            ],
+          ),
+        ),
+        hot: mine,
+        radius: 17,
       ),
     ),
   );
 
   // ЭКРАН ПЕРЕПИСКИ
 
-  Widget chat() => Column(
+  Widget conversation() => Column(
     children: [
       Row(
         children: [
-          IconButton(
-            onPressed: () => go(3),
-            icon: const Icon(Icons.arrow_back_ios),
+          action(
+            Icons.arrow_back_ios,
+            () => go(3),
+            color: Colors.white,
           ),
-          avatar(active),
+          avatar(active, radius: 19),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              names[active],
-              style: const TextStyle(fontSize: 20),
+            child: InkWell(
+              onTap: () => go(5),
+              child: Column(
+                crossAxisAlignment:
+                    CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    names[active],
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const Text(
+                    'Локальный чат',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.white54,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          IconButton(
-            onPressed: () => demoCall(true),
-            icon: const Icon(Icons.videocam_outlined),
+          action(
+            Icons.call_outlined,
+            () => call(active, false),
           ),
-          IconButton(
-            onPressed: () => demoCall(false),
-            icon: const Icon(Icons.call_outlined),
+          action(
+            Icons.videocam_outlined,
+            () => call(active, true),
           ),
         ],
       ),
-
-      // ФОН И ИСТОРИЯ СООБЩЕНИЙ
-
       Expanded(
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Image.asset(
-              'assets/city.jpg',
-              fit: BoxFit.cover,
-              opacity: const AlwaysStoppedAnimation(.3),
-            ),
+            CustomPaint(painter: Lines()),
             ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(14),
               children: [
-                const Center(
-                  child: Text('Сегодня'),
-                ),
-                bubble(
-                  active == 2
-                      ? 'Салам, как дела?'
-                      : previews[active],
-                  false,
-                ),
-                if (active == 2) ...[
-                  bubble(
-                    'Всё нормально, ты как?',
-                    true,
+                const Center(child: Text('Сегодня')),
+                bubble(previews[active], false),
+                for (final m in
+                    chats['$active'] ?? <String>[])
+                  GestureDetector(
+                    onLongPress: () => messageMenu(m),
+                    child: bubble(m, true),
                   ),
-                  bubble(
-                    'Тоже отлично. Встречаемся сегодня?',
-                    false,
-                  ),
-                  bubble(
-                    'Да, давай в 19:00 у метро, как обычно.',
-                    true,
-                  ),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: ClipRRect(
-                      borderRadius:
-                          BorderRadius.circular(20),
-                      child: Image.asset(
-                        'assets/stadium.jpg',
-                        width: 240,
-                      ),
-                    ),
-                  ),
-                ],
-
-                for (final m
-                    in messages[active] ?? <String>[])
-                  m == '[Фото]'
-                      ? Align(
-                          alignment: Alignment.centerRight,
-                          child: Image.asset(
-                            'assets/stadium.jpg',
-                            width: 220,
-                          ),
-                        )
-                      : GestureDetector(
-                          onLongPress: () =>
-                              messageMenu(m),
-                          child: bubble(m, true),
-                        ),
               ],
             ),
           ],
         ),
       ),
-
-      // ВВОД И ВЛОЖЕНИЯ
-
       Padding(
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(8),
         child: Row(
           children: [
-            IconButton(
-              onPressed: () => showModalBottomSheet(
-                context: context,
-                builder: (c) => SafeArea(
-                  child: ListTile(
-                    leading: const Icon(Icons.image),
-                    title: const Text(
-                      'Тестовое фото стадиона',
-                    ),
-                    onTap: () {
-                      Navigator.pop(c);
-
-                      setState(
-                        () => (messages[active] ??=
-                                <String>[])
-                            .add('[Фото]'),
-                      );
-
-                      save();
-                    },
-                  ),
-                ),
-              ),
-              icon: const Icon(
-                Icons.add_circle_outline,
-              ),
-            ),
+            action(Icons.attach_file, attachment),
             Expanded(
-              child: TextField(
-                controller: msg,
-                decoration: InputDecoration(
-                  hintText: reply.isEmpty
-                      ? 'Сообщение...'
-                      : 'Ответ на сообщение',
-                  filled: true,
-                  border: OutlineInputBorder(
-                    borderRadius:
-                        BorderRadius.circular(28),
-                    borderSide: BorderSide.none,
+              child: glass(
+                TextField(
+                  controller: message,
+                  onSubmitted: (_) => send(),
+                  decoration: const InputDecoration(
+                    hintText: 'Сообщение...',
+                    border: InputBorder.none,
+                    contentPadding: EdgeInsets.all(12),
                   ),
                 ),
-                onSubmitted: (_) => send(),
               ),
             ),
-            IconButton(
-              onPressed: send,
-              icon: const Icon(
-                Icons.send,
-                color: orange,
+            action(Icons.send, send),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  void send() {
+    final s = message.text.trim();
+
+    if (s.isEmpty) return;
+
+    setState(() {
+      (chats['$active'] ??= []).add(s);
+      message.clear();
+    });
+
+    save();
+  }
+
+  // ТЕСТОВЫЕ ВЛОЖЕНИЯ
+
+  void attachment() => showModalBottomSheet(
+    context: context,
+    builder: (c) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final s in [
+            'Фото',
+            'Документ',
+            'Голосовое сообщение',
+          ])
+            ListTile(
+              title: Text('$s (демо)'),
+              onTap: () {
+                Navigator.pop(c);
+                setState(
+                  () => (chats['$active'] ??= [])
+                      .add('[$s • тестовый образец]'),
+                );
+                save();
+              },
+            ),
+        ],
+      ),
+    ),
+  );
+
+  void messageMenu(String m) => showModalBottomSheet(
+    context: context,
+    builder: (c) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            title: const Text('Копировать'),
+            onTap: () {
+              Clipboard.setData(ClipboardData(text: m));
+              Navigator.pop(c);
+            },
+          ),
+          ListTile(
+            title: const Text('Ответить'),
+            onTap: () {
+              Navigator.pop(c);
+              message.text = '↪ $m\n';
+            },
+          ),
+          ListTile(
+            title: const Text('Удалить'),
+            onTap: () {
+              Navigator.pop(c);
+              setState(
+                () => chats['$active']?.remove(m),
+              );
+              save();
+            },
+          ),
+        ],
+      ),
+    ),
+  );
+
+  // АУДИО И ВИДЕОЗВОНКИ
+
+  void call(int i, bool video) {
+    setState(
+      () => calls.insert(
+        0,
+        '${names[i]} • ${video ? 'Видео' : 'Аудио'} • демо',
+      ),
+    );
+
+    save();
+
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CallScreen(
+          name: names[i],
+          video: video,
+        ),
+      ),
+    );
+  }
+
+  Widget callList() => ListView(
+    children: [
+      for (final s in calls)
+        ListTile(
+          leading: const Icon(
+            Icons.call,
+            color: orange,
+          ),
+          title: Text(s),
+        ),
+      for (final i in List.generate(names.length, (i) => i))
+        ListTile(
+          leading: avatar(i),
+          title: Text(names[i]),
+          subtitle: const Text('Тестовый вызов'),
+          trailing: action(
+            Icons.call,
+            () => call(i, false),
+          ),
+          onTap: () => call(i, true),
+        ),
+    ],
+  );
+
+  // СТАТУСЫ И ИСТОРИИ
+
+  Widget statusList() => ListView(
+    padding: const EdgeInsets.all(12),
+    children: [
+      ListTile(
+        leading: const Icon(
+          Icons.add_circle_outline,
+          color: orange,
+          size: 38,
+        ),
+        title: const Text('Мой статус'),
+        subtitle: const Text('Добавить'),
+        onTap: () async {
+          final s = await ask('Новый статус');
+
+          if (!mounted || s == null || s.isEmpty) return;
+
+          setState(() => statuses.insert(0, s));
+          save();
+        },
+      ),
+      for (final s in statuses)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: glass(
+            SizedBox(
+              height: 130,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  CustomPaint(painter: Lines()),
+                  Center(child: Text(s)),
+                  Align(
+                    alignment: Alignment.topRight,
+                    child: action(
+                      Icons.delete_outline,
+                      () {
+                        setState(() => statuses.remove(s));
+                        save();
+                      },
+                    ),
+                  ),
+                ],
               ),
+            ),
+          ),
+        ),
+    ],
+  );
+
+  // КОНТАКТЫ
+
+  Widget contacts() => ListView(
+    children: [
+      for (final k in [1, 2, 3])
+        ListTile(
+          leading: const Icon(
+            Icons.add_circle_outline,
+            color: orange,
+          ),
+          title: Text([
+            '',
+            'Новый контакт',
+            'Создать группу',
+            'Создать канал',
+          ][k]),
+          onTap: () => create(k),
+        ),
+      const Divider(),
+      for (final i in List.generate(names.length, (i) => i))
+        ListTile(
+          leading: avatar(i),
+          title: Text(names[i]),
+          onTap: () => open(i),
+        ),
+    ],
+  );
+
+  // ИНФОРМАЦИЯ О ЧАТЕ, ГРУППЕ И КАНАЛЕ
+
+  Widget details() => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      Align(
+        alignment: Alignment.centerLeft,
+        child: action(
+          Icons.arrow_back_ios,
+          () => go(4),
+        ),
+      ),
+      Center(child: avatar(active, radius: 48)),
+      const SizedBox(height: 12),
+      Center(
+        child: Text(
+          names[active],
+          style: const TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          action(
+            Icons.call,
+            () => call(active, false),
+          ),
+          action(
+            Icons.videocam,
+            () => call(active, true),
+          ),
+        ],
+      ),
+      glass(
+        Column(
+          children: [
+            ListTile(
+              title: const Text('Медиа и файлы'),
+              onTap: () => notice(
+                'Локальные тестовые вложения',
+              ),
+            ),
+            SwitchListTile(
+              title: const Text('Уведомления (локально)'),
+              value: !muted.contains(active),
+              onChanged: (v) {
+                setState(
+                  () => v
+                      ? muted.remove(active)
+                      : muted.add(active),
+                );
+                save();
+              },
+            ),
+            ListTile(
+              title: const Text('Тип чата'),
+              subtitle: Text([
+                '',
+                'Личный',
+                'Группа',
+                'Канал',
+              ][kinds[active]]),
             ),
           ],
         ),
@@ -1002,63 +1201,253 @@ class _Home extends State<Home> {
     ],
   );
 
-  // МЕНЮ СООБЩЕНИЙ
+  // ПРОФИЛЬ
 
-  void messageMenu(String m) {
-    showModalBottomSheet(
-      context: context,
-      builder: (c) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+  Widget profilePage() => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      Center(
+        child: CircleAvatar(
+          radius: 48,
+          backgroundColor: const Color(0xff263342),
+          child: logo(48),
+        ),
+      ),
+      const SizedBox(height: 12),
+      Center(
+        child: Text(
+          profile,
+          style: const TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      Center(child: Text(bio)),
+      const SizedBox(height: 24),
+      glass(
+        Column(
           children: [
             ListTile(
-              title: const Text('Копировать'),
-              onTap: () {
-                Clipboard.setData(
-                  ClipboardData(text: m),
-                );
-                Navigator.pop(c);
-              },
-            ),
-            ListTile(
-              title: const Text('Ответить'),
-              onTap: () {
-                Navigator.pop(c);
-                setState(() => reply = m);
-              },
-            ),
-            ListTile(
-              title: const Text('Удалить локально'),
-              onTap: () {
-                Navigator.pop(c);
-                setState(
-                  () => messages[active]?.remove(m),
-                );
+              leading: const Icon(Icons.edit),
+              title: const Text('Изменить профиль'),
+              onTap: () async {
+                final s = await ask('Имя', profile);
+
+                if (!mounted || s == null || s.isEmpty) {
+                  return;
+                }
+
+                setState(() => profile = s);
                 save();
               },
+            ),
+            ListTile(
+              title: const Text('О себе'),
+              onTap: () async {
+                final s = await ask('О себе', bio);
+
+                if (!mounted || s == null) return;
+
+                setState(() => bio = s);
+                save();
+              },
+            ),
+            ListTile(
+              title: const Text('Настройки'),
+              onTap: () => go(6),
             ),
           ],
         ),
       ),
-    );
+    ],
+  );
+
+  // НАСТРОЙКИ
+
+  Widget settingsPage() => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      Align(
+        alignment: Alignment.centerLeft,
+        child: action(
+          Icons.arrow_back_ios,
+          () => go(3),
+        ),
+      ),
+      const Text(
+        'Настройки',
+        style: TextStyle(
+          fontSize: 30,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      const SizedBox(height: 16),
+      glass(
+        Column(
+          children: [
+            for (final s in [
+              'Уведомления',
+              'Звук',
+              'Тактильный отклик',
+            ])
+              SwitchListTile(
+                title: Text(s),
+                subtitle: const Text(
+                  'Локальная настройка Beta',
+                ),
+                value: settings[s] ?? true,
+                onChanged: (v) {
+                  setState(() => settings[s] = v);
+                  save();
+                },
+              ),
+            const ListTile(
+              title: Text('Оформление'),
+              subtitle: Text('Liquid Glass Premium'),
+            ),
+            const ListTile(
+              title: Text('Приватность'),
+              subtitle: Text(
+                'Данные хранятся локально; сервер отключён',
+              ),
+            ),
+            const ListTile(
+              title: Text('Язык'),
+              subtitle: Text('Русский'),
+            ),
+            const ListTile(
+              title: Text('О приложении'),
+              subtitle: Text('POCHTA 4.0 Beta'),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 16),
+      button(
+        'Выйти',
+        () {
+          prefs.setBool('betaLogin', false);
+          go(0);
+        },
+        hot: false,
+      ),
+    ],
+  );
+
+  @override
+  void dispose() {
+    phone.dispose();
+    code.dispose();
+    message.dispose();
+    super.dispose();
   }
+}
 
-  // ОТПРАВКА СООБЩЕНИЙ
+// ПОЛНОЭКРАННЫЙ ИНТЕРФЕЙС ЗВОНКА
 
-  void send() {
-    if (msg.text.trim().isEmpty) return;
+class CallScreen extends StatefulWidget {
+  final String name;
+  final bool video;
 
-    setState(() {
-      (messages[active] ??= <String>[]).add(
-        reply.isEmpty
-            ? msg.text.trim()
-            : '↪ $reply\n${msg.text.trim()}',
-      );
+  const CallScreen({
+    super.key,
+    required this.name,
+    required this.video,
+  });
 
-      reply = '';
-      msg.clear();
-    });
+  @override
+  State<CallScreen> createState() => _CallScreen();
+}
 
-    save();
-  }
+class _CallScreen extends State<CallScreen> {
+  bool mute = false;
+  bool speaker = false;
+  bool camera = true;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CustomPaint(painter: Lines()),
+          Column(
+            children: [
+              const Spacer(),
+              Icon(
+                widget.video
+                    ? Icons.videocam_outlined
+                    : Icons.mail_outline,
+                size: 100,
+                color: orange,
+              ),
+              const SizedBox(height: 20),
+              Text(
+                widget.name,
+                style: const TextStyle(
+                  fontSize: 30,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              Text(
+                widget.video
+                    ? 'Демонстрация видеозвонка'
+                    : 'Демонстрация аудиозвонка',
+              ),
+              const Text(
+                'Нет сетевого соединения и доступа к камере',
+              ),
+              const Spacer(),
+              Row(
+                mainAxisAlignment:
+                    MainAxisAlignment.spaceEvenly,
+                children: [
+                  IconButton(
+                    onPressed: () => setState(
+                      () => mute = !mute,
+                    ),
+                    icon: Icon(
+                      mute ? Icons.mic_off : Icons.mic,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => setState(
+                      () => speaker = !speaker,
+                    ),
+                    icon: Icon(
+                      Icons.volume_up,
+                      color: speaker
+                          ? orange
+                          : Colors.white,
+                    ),
+                  ),
+                  if (widget.video)
+                    IconButton(
+                      onPressed: () => setState(
+                        () => camera = !camera,
+                      ),
+                      icon: Icon(
+                        camera
+                            ? Icons.videocam
+                            : Icons.videocam_off,
+                      ),
+                    ),
+                  FloatingActionButton(
+                    backgroundColor: Colors.red,
+                    onPressed: () => Navigator.pop(context),
+                    child: const Icon(
+                      Icons.call_end,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 32),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
 }
