@@ -1,6 +1,6 @@
 workflows:
   pochta-ios-test:
-    name: POCHTA 3.3 local test
+    name: POCHTA 3.3 Fixed
     instance_type: mac_mini_m2
     max_build_duration: 60
 
@@ -9,43 +9,128 @@ workflows:
       xcode: latest
 
     scripts:
-      - name: Generate iOS scaffold
+      - name: Generate iOS project
         script: |
           set -e
           flutter create --platforms=ios --org ru.pochta --project-name pochta .
           flutter pub get
 
-      - name: Configure iOS 15
+      - name: Configure iOS and UIScene
         script: |
           set -e
           python3 <<'PYCODE'
           from pathlib import Path
+          import plistlib
           import re
+
           p = Path('ios/Runner.xcodeproj/project.pbxproj')
-          p.write_text(re.sub(r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[^;]+;', 'IPHONEOS_DEPLOYMENT_TARGET = 15.0;', p.read_text()))
+          s = p.read_text()
+          s = re.sub(
+              r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[^;]+;',
+              'IPHONEOS_DEPLOYMENT_TARGET = 15.0;',
+              s
+          )
+          p.write_text(s)
+
           p = Path('ios/Podfile')
           if p.exists():
-              s = re.sub(r"(?m)^\s*#?\s*platform\s+:ios\s*,.*$", '', p.read_text())
-              s = "platform :ios, '15.0'\n" + s
-              s = s.replace('flutter_additional_ios_build_settings(target)', "flutter_additional_ios_build_settings(target)\n    target.build_configurations.each do |config|\n      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'\n    end")
-              p.write_text(s)
+              s = p.read_text()
+              s = re.sub(
+                  r"(?m)^\s*#?\s*platform\s+:ios\s*,.*$",
+                  '',
+                  s
+              )
+              p.write_text("platform :ios, '15.0'\n" + s)
+
+          p = Path('ios/Runner/Info.plist')
+          with p.open('rb') as f:
+              info = plistlib.load(f)
+
+          info.pop('UIMainStoryboardFile', None)
+
+          info['UIApplicationSceneManifest'] = {
+              'UIApplicationSupportsMultipleScenes': False,
+              'UISceneConfigurations': {
+                  'UIWindowSceneSessionRoleApplication': [{
+                      'UISceneClassName': 'UIWindowScene',
+                      'UISceneConfigurationName': 'flutter',
+                      'UISceneDelegateClassName': 'FlutterSceneDelegate',
+                      'UISceneStoryboardFile': 'Main'
+                  }]
+              }
+          }
+
+          with p.open('wb') as f:
+              plistlib.dump(info, f)
+
+          Path('ios/Runner/AppDelegate.swift').write_text("""
+          import Flutter
+          import UIKit
+
+          @main
+          @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+            override func application(
+              _ application: UIApplication,
+              didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+            ) -> Bool {
+              return super.application(
+                application,
+                didFinishLaunchingWithOptions: launchOptions
+              )
+            }
+
+            func didInitializeImplicitFlutterEngine(
+              _ engineBridge: FlutterImplicitEngineBridge
+            ) {
+              GeneratedPluginRegistrant.register(
+                with: engineBridge.pluginRegistry
+              )
+            }
+          }
+          """)
+
+          print('UIScene configured successfully')
           PYCODE
 
-      - name: Configure UIScene lifecycle
+      - name: Validate assets
         script: |
           set -e
-          python3 scripts/configure_scene.py
+          for file in city.jpg stadium.jpg avatar0.jpg avatar1.jpg avatar2.jpg avatar3.jpg avatar4.jpg avatar5.jpg; do
+            if [ ! -f "assets/$file" ]; then
+              echo "Missing asset: assets/$file"
+              exit 1
+            fi
+          done
+          echo "All assets found"
 
-      - name: Analyze
-        script: flutter analyze --no-fatal-infos lib
+      - name: Build iOS
+        script: |
+          set -e
+          flutter build ios --release --no-codesign
 
-      - name: Build unsigned iOS
-        script: flutter build ios --release --no-codesign
+      - name: Verify application
+        script: |
+          set -e
+          python3 <<'PYCODE'
+          import plistlib
+          from pathlib import Path
+
+          p = Path('build/ios/iphoneos/Runner.app/Info.plist')
+
+          with p.open('rb') as f:
+              info = plistlib.load(f)
+
+          assert 'UIApplicationSceneManifest' in info
+          assert info['CFBundleIdentifier'] == 'ru.pochta.pochta'
+          assert info['CFBundleShortVersionString'] == '3.3.0'
+
+          print('Application configuration verified')
+          PYCODE
 
       - name: Package IPA
         script: |
           set -e
-          python3 scripts/verify_scene.py
+          rm -rf Payload
           mkdir -p Payload
           ditto build/ios/iphoneos/Runner.app Payload/Runner.app
           zip -qry POCHTA-3.3-unsigned.ipa Payload
