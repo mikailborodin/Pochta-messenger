@@ -1,7 +1,7 @@
 
 workflows:
   pochta-ios-test:
-    name: POCHTA 3.0 local test
+    name: POCHTA 3.0 Full Test Fixed
     instance_type: mac_mini_m2
     max_build_duration: 60
 
@@ -10,24 +10,88 @@ workflows:
       xcode: latest
 
     scripts:
-      - name: Generate iOS scaffold
+      - name: Generate iOS project
         script: |
           set -e
           flutter create --platforms=ios --org ru.pochta --project-name pochta .
+
+      - name: Clean project
+        script: |
+          flutter clean
           flutter pub get
 
-      - name: Analyze
-        script: flutter analyze --no-fatal-infos lib
-
-      - name: Build unsigned iOS
-        script: flutter build ios --release --no-codesign
-
-      - name: Package IPA
+      - name: Fix iOS deployment target
         script: |
           set -e
+
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          project = Path("ios/Runner.xcodeproj/project.pbxproj")
+
+          text = project.read_text()
+          text = re.sub(
+              r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[^;]+;',
+              'IPHONEOS_DEPLOYMENT_TARGET = 15.0;',
+              text
+          )
+          project.write_text(text)
+
+          podfile = Path("ios/Podfile")
+          text = podfile.read_text()
+
+          text = re.sub(
+              r"(?m)^\s*#?\s*platform\s+:ios\s*,.*$",
+              "",
+              text
+          )
+
+          text = "platform :ios, '15.0'\n" + text
+
+          text = text.replace(
+              "flutter_additional_ios_build_settings(target)",
+              """flutter_additional_ios_build_settings(target)
+              target.build_configurations.each do |config|
+                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+              end"""
+          )
+
+          podfile.write_text(text)
+
+          print("iOS deployment target updated to 15.0")
+          PY
+
+      - name: Install CocoaPods
+        script: |
+          set -e
+          cd ios
+          rm -rf Pods Podfile.lock
+          pod install --repo-update
+          cd ..
+
+      - name: Analyze Dart code
+        script: |
+          flutter analyze --no-fatal-infos lib
+
+      - name: Build iOS release
+        script: |
+          set -e
+          flutter build ios --release --no-codesign
+
+      - name: Create IPA
+        script: |
+          set -e
+
+          rm -rf Payload
           mkdir -p Payload
+
           ditto build/ios/iphoneos/Runner.app Payload/Runner.app
-          zip -qry POCHTA-3.0-unsigned.ipa Payload
+
+          zip -qry POCHTA-3.0-Fixed.ipa Payload
+
+          ls -lh POCHTA-3.0-Fixed.ipa
 
     artifacts:
-      - POCHTA-3.0-unsigned.ipa
+      - POCHTA-3.0-Fixed.ipa
+      - build/ios/iphoneos/*.app
