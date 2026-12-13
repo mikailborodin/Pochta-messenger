@@ -1,0 +1,52 @@
+from pathlib import Path
+import plistlib
+
+p = Path('ios/Runner/Info.plist')
+
+with p.open('rb') as f:
+    info = plistlib.load(f)
+
+info.pop('UIMainStoryboardFile', None)
+
+info['UIApplicationSceneManifest'] = {
+    'UIApplicationSupportsMultipleScenes': False,
+    'UISceneConfigurations': {
+        'UIWindowSceneSessionRoleApplication': [{
+            'UISceneClassName': 'UIWindowScene',
+            'UISceneConfigurationName': 'flutter',
+            'UISceneDelegateClassName': 'FlutterSceneDelegate',
+            'UISceneStoryboardFile': 'Main',
+        }]
+    },
+}
+
+with p.open('wb') as f:
+    plistlib.dump(info, f)
+
+Path('ios/Runner/AppDelegate.swift').write_text("""
+import Flutter
+import UIKit
+
+@main
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  override func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+  ) -> Bool {
+    return super.application(
+      application,
+      didFinishLaunchingWithOptions: launchOptions
+    )
+  }
+
+  func didInitializeImplicitFlutterEngine(
+    _ engineBridge: FlutterImplicitEngineBridge
+  ) {
+    GeneratedPluginRegistrant.register(
+      with: engineBridge.pluginRegistry
+    )
+  }
+}
+""")
+
+print('UIScene configuration written')
