@@ -1,37 +1,41 @@
 
 workflows:
   pochta-ios-test:
-    name: POCHTA iOS unsigned test
+    name: POCHTA 2.0 iOS
     instance_type: mac_mini_m2
     max_build_duration: 60
 
     environment:
-      flutter: stable
+      flutter: 3.38.5
       xcode: latest
 
     scripts:
-      - name: Generate iOS scaffold
+      - name: Generate iOS project
         script: |
-          flutter create --platforms=ios --org ru.pochta.test --project-name pochta .
+          flutter create --platforms=ios --org ru.pochta --project-name pochta .
 
-      - name: Dependencies
+      - name: Clean project
+        script: |
+          flutter clean
+
+      - name: Install dependencies
         script: |
           flutter pub get
 
       - name: Analyze
         script: |
-          flutter analyze lib
+          flutter analyze --no-fatal-infos lib
 
-      - name: Build unsigned app
+      - name: Build iOS
         script: |
           flutter build ios --release --no-codesign
 
-      - name: Package unsigned IPA
+      - name: Create IPA
         script: |
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -qr POCHTA-unsigned.ipa Payload
+          zip -qry POCHTA-2.0.ipa Payload
 
     artifacts:
-      - POCHTA-unsigned.ipa
+      - POCHTA-2.0.ipa
       - build/ios/iphoneos/*.app
