@@ -1,5 +1,6 @@
+
 name: pochta
-description: Pochta Messenger iOS Release Candidate
+description: POCHTA Messenger
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -10,12 +11,6 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
-  http: ^1.2.2
-  shared_preferences: ^2.3.2
-  audioplayers: ^6.1.0
-  record: ^6.1.1
-  path_provider: ^2.1.5
-  model_viewer_plus: ^1.7.2
 
 dev_dependencies:
   flutter_test:
