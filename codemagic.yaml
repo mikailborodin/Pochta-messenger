@@ -1,7 +1,6 @@
-
 workflows:
   pochta-ios-test:
-    name: POCHTA 3.2 Stability Edition
+    name: POCHTA 3.3 local test
     instance_type: mac_mini_m2
     max_build_duration: 60
 
@@ -10,176 +9,46 @@ workflows:
       xcode: latest
 
     scripts:
-      - name: Prepare project
+      - name: Generate iOS scaffold
         script: |
           set -e
-          if [ ! -d ios ]; then
-            flutter create --platforms=ios --org ru.pochta --project-name pochta .
-          fi
-
-      - name: Restore missing assets
-        script: |
-          set -e
-
-          mkdir -p assets
-
-          python3 -m venv .assetenv
-          source .assetenv/bin/activate
-          pip install Pillow
-
-          python3 <<'PY'
-          from PIL import Image, ImageDraw
-          from pathlib import Path
-
-          folder = Path("assets")
-          folder.mkdir(exist_ok=True)
-
-          files = [
-              "city", "stadium",
-              "avatar0", "avatar1",
-              "avatar2", "avatar3",
-              "avatar4", "avatar5"
-          ]
-
-          for name in files:
-              path = folder / f"{name}.jpg"
-
-              if path.exists() and path.stat().st_size > 0:
-                  print(f"Original preserved: {path}")
-                  continue
-
-              avatar = name.startswith("avatar")
-              w, h = (512, 512) if avatar else (1080, 1920)
-
-              img = Image.new("RGB", (w, h))
-              draw = ImageDraw.Draw(img)
-
-              for y in range(h):
-                  t = y / h
-                  color = (
-                      int(5 + 15 * t),
-                      int(9 + 20 * t),
-                      int(16 + 30 * t)
-                  )
-                  draw.line((0, y, w, y), fill=color)
-
-              if avatar:
-                  draw.ellipse(
-                      (180, 90, 332, 242),
-                      fill=(255, 121, 0)
-                  )
-                  draw.ellipse(
-                      (100, 265, 412, 570),
-                      fill=(255, 121, 0)
-                  )
-              else:
-                  for i in range(12):
-                      x = i * 95
-                      top = h - 300 - (i * 137 % 600)
-
-                      draw.rectangle(
-                          (x, top, x + 80, h),
-                          fill=(8, 15, 25)
-                      )
-
-                      for wy in range(top + 30, h, 65):
-                          draw.rectangle(
-                              (x + 20, wy, x + 27, wy + 12),
-                              fill=(180, 100, 30)
-                          )
-
-              img.save(path, quality=90)
-              print(f"Fallback created: {path}")
-          PY
-
-          deactivate
-
-      - name: Clean and install dependencies
-        script: |
-          flutter clean
+          flutter create --platforms=ios --org ru.pochta --project-name pochta .
           flutter pub get
 
-      - name: Fix iOS compatibility
+      - name: Configure iOS 15
         script: |
           set -e
-
-          python3 <<'PY'
+          python3 <<'PYCODE'
           from pathlib import Path
           import re
-          import plistlib
-
-          p = Path("ios/Runner.xcodeproj/project.pbxproj")
-
-          p.write_text(re.sub(
-              r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[^;]+;',
-              'IPHONEOS_DEPLOYMENT_TARGET = 15.0;',
-              p.read_text()
-          ))
-
-          p = Path("ios/Podfile")
-          s = p.read_text()
-
-          s = re.sub(
-              r"(?m)^\s*#?\s*platform\s+:ios\s*,.*$",
-              "", s
-          )
-
-          s = "platform :ios, '15.0'\n" + s
-
-          marker = "flutter_additional_ios_build_settings(target)"
-
-          if "config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']" not in s:
-              s = s.replace(marker, marker + """
-              target.build_configurations.each do |config|
-                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
-              end
-              """)
-
-          p.write_text(s)
-
-          p = Path("ios/Flutter/AppFrameworkInfo.plist")
-
+          p = Path('ios/Runner.xcodeproj/project.pbxproj')
+          p.write_text(re.sub(r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[^;]+;', 'IPHONEOS_DEPLOYMENT_TARGET = 15.0;', p.read_text()))
+          p = Path('ios/Podfile')
           if p.exists():
-              d = plistlib.loads(p.read_bytes())
-              d["MinimumOSVersion"] = "15.0"
-              p.write_bytes(plistlib.dumps(d))
-          PY
+              s = re.sub(r"(?m)^\s*#?\s*platform\s+:ios\s*,.*$", '', p.read_text())
+              s = "platform :ios, '15.0'\n" + s
+              s = s.replace('flutter_additional_ios_build_settings(target)', "flutter_additional_ios_build_settings(target)\n    target.build_configurations.each do |config|\n      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'\n    end")
+              p.write_text(s)
+          PYCODE
 
-      - name: Install CocoaPods
-        script: |
-          cd ios
-          pod install
-
-      - name: Analyze
-        script: |
-          flutter analyze --no-fatal-infos lib
-
-      - name: Build iOS
-        script: |
-          flutter build ios --release --no-codesign
-
-      - name: Verify and package IPA
+      - name: Configure UIScene lifecycle
         script: |
           set -e
+          python3 scripts/configure_scene.py
 
-          APP="build/ios/iphoneos/Runner.app"
-          ASSETS="$APP/Frameworks/App.framework/flutter_assets/assets"
+      - name: Analyze
+        script: flutter analyze --no-fatal-infos lib
 
-          test -f "$APP/Runner"
-          test -f "$APP/Frameworks/App.framework/App"
-          test -f "$APP/Frameworks/Flutter.framework/Flutter"
+      - name: Build unsigned iOS
+        script: flutter build ios --release --no-codesign
 
-          for file in city stadium avatar0 avatar1 avatar2 avatar3 avatar4 avatar5; do
-            test -s "$ASSETS/$file.jpg"
-          done
-
-          rm -rf Payload
+      - name: Package IPA
+        script: |
+          set -e
+          python3 scripts/verify_scene.py
           mkdir -p Payload
-
-          ditto "$APP" Payload/Runner.app
-
-          zip -qry POCHTA-3.2-unsigned.ipa Payload
-          unzip -tq POCHTA-3.2-unsigned.ipa
+          ditto build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -qry POCHTA-3.3-unsigned.ipa Payload
 
     artifacts:
-      - POCHTA-3.2-unsigned.ipa
+      - POCHTA-3.3-unsigned.ipa
