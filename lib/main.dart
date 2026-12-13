@@ -1,12 +1,21 @@
 
 import 'dart:ui';
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 
 const orange = Color(0xffff7900);
 const dark = Color(0xff050910);
 const glass = Color(0xff20242d);
 
-void main() => runApp(const Pochta());
+late SharedPreferences prefs;
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  prefs = await SharedPreferences.getInstance();
+  runApp(const Pochta());
+}
 
 class Pochta extends StatelessWidget {
   const Pochta({super.key});
@@ -34,8 +43,16 @@ class Home extends StatefulWidget {
 }
 
 class _Home extends State<Home> {
-  int page = 0, tab = 0, filter = 0;
+  int page = 0;
+  int tab = 0;
+  int filter = 0;
+  int active = 0;
+
   String search = '';
+  String profile = 'Пользователь';
+  String reply = '';
+
+  bool showArchive = false;
 
   final phone = TextEditingController();
   final code = TextEditingController();
@@ -68,9 +85,6 @@ class _Home extends State<Home> {
     '12:33',
   ];
 
-  final messages = <int, List<String>>{};
-  int active = 0;
-
   final tabs = [
     'Чаты',
     'Звонки',
@@ -85,7 +99,309 @@ class _Home extends State<Home> {
     Icons.settings,
   ];
 
-  void go(int p) => setState(() => page = p);
+  final messages = <int, List<String>>{};
+  final pinned = <int>{};
+  final archived = <int>{};
+  final muted = <int>{};
+  final statuses = <String>[];
+  final calls = <String>[];
+
+  // ВОССТАНОВЛЕНИЕ ДАННЫХ
+
+  @override
+  void initState() {
+    super.initState();
+
+    try {
+      final d = jsonDecode(
+        prefs.getString('data') ?? '{}',
+      ) as Map<String, dynamic>;
+
+      for (final e in
+          (d['messages'] as Map<String, dynamic>? ?? {})
+              .entries) {
+        messages[int.parse(e.key)] =
+            List<String>.from(e.value as List);
+      }
+
+      names.addAll(
+        List<String>.from(d['names'] as List? ?? []),
+      );
+
+      while (previews.length < names.length) {
+        previews.add('Новый чат');
+        times.add('');
+      }
+
+      pinned.addAll(
+        List<int>.from(d['pinned'] as List? ?? []),
+      );
+
+      archived.addAll(
+        List<int>.from(d['archived'] as List? ?? []),
+      );
+
+      muted.addAll(
+        List<int>.from(d['muted'] as List? ?? []),
+      );
+
+      statuses.addAll(
+        List<String>.from(d['statuses'] as List? ?? []),
+      );
+
+      calls.addAll(
+        List<String>.from(d['calls'] as List? ?? []),
+      );
+
+      profile =
+          d['profile'] as String? ?? 'Пользователь';
+
+      page = prefs.getBool('login') == true ? 3 : 0;
+    } catch (_) {}
+  }
+
+  // СОХРАНЕНИЕ ДАННЫХ
+
+  void save() {
+    prefs.setString(
+      'data',
+      jsonEncode({
+        'messages': messages.map(
+          (k, v) => MapEntry(k.toString(), v),
+        ),
+        'names': names.skip(6).toList(),
+        'pinned': pinned.toList(),
+        'archived': archived.toList(),
+        'muted': muted.toList(),
+        'statuses': statuses,
+        'calls': calls,
+        'profile': profile,
+      }),
+    );
+  }
+
+  // ДИАЛОГ ВВОДА
+
+  Future<String?> ask(String title) async {
+    String value = '';
+
+    return showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          autofocus: true,
+          onChanged: (v) => value = v,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('Отмена'),
+          ),
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(c, value.trim()),
+            child: const Text('Готово'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // СОЗДАНИЕ ЧАТА
+
+  Future<void> addChat() async {
+    final n = await ask('Название нового чата');
+
+    if (!mounted || n == null || n.isEmpty) return;
+
+    setState(() {
+      names.add(n);
+      previews.add('Новый чат');
+      times.add('');
+      filter = 0;
+      search = '';
+      showArchive = false;
+      tab = 0;
+    });
+
+    save();
+  }
+
+  void toggle(Set<int> set, int i) {
+    setState(() {
+      if (!set.add(i)) set.remove(i);
+    });
+
+    save();
+  }
+
+  // КОНТЕКСТНОЕ МЕНЮ ЧАТА
+
+  void chatMenu(int i) {
+    showModalBottomSheet(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final entry in <(String, Set<int>)>[
+              ('Закрепить / открепить', pinned),
+              ('Архивировать / вернуть', archived),
+              ('Без звука / со звуком', muted),
+            ])
+              ListTile(
+                title: Text(entry.$1),
+                onTap: () {
+                  Navigator.pop(c);
+                  toggle(entry.$2, i);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ТЕСТОВЫЕ ЗВОНКИ
+
+  Future<void> demoCall(bool video) async {
+    setState(
+      () => calls.insert(
+        0,
+        '${names[active]} • ${video ? 'Видео' : 'Аудио'} • демо',
+      ),
+    );
+
+    save();
+
+    await showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(names[active]),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            avatar(active),
+            const SizedBox(height: 16),
+            const Text(
+              'Имитация звонка. Соединения нет.',
+            ),
+          ],
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('Завершить'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ЗВОНКИ, СТАТУСЫ И НАСТРОЙКИ
+
+  Widget otherTab() => ListView(
+    children: tab == 1
+        ? [
+            const ListTile(
+              title: Text('История тестовых звонков'),
+            ),
+            for (final c in calls)
+              ListTile(
+                leading: const Icon(Icons.call),
+                title: Text(c),
+              ),
+          ]
+        : tab == 2
+            ? [
+                ListTile(
+                  leading: const Icon(
+                    Icons.add_circle,
+                    color: orange,
+                  ),
+                  title: const Text(
+                    'Добавить текстовый статус',
+                  ),
+                  onTap: () async {
+                    final v = await ask('Новый статус');
+
+                    if (!mounted ||
+                        v == null ||
+                        v.isEmpty) {
+                      return;
+                    }
+
+                    setState(
+                      () => statuses.insert(0, v),
+                    );
+
+                    save();
+                  },
+                ),
+                for (final s in statuses)
+                  ListTile(
+                    title: Text(s),
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (c) => AlertDialog(
+                        content: Text(s),
+                        actions: [
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.pop(c),
+                            child: const Text('Закрыть'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ]
+            : [
+                ListTile(
+                  leading: const Icon(Icons.person),
+                  title: Text(profile),
+                  subtitle: const Text('Изменить имя'),
+                  onTap: () async {
+                    final v = await ask('Имя');
+
+                    if (!mounted ||
+                        v == null ||
+                        v.isEmpty) {
+                      return;
+                    }
+
+                    setState(() => profile = v);
+                    save();
+                  },
+                ),
+                const ListTile(
+                  title: Text('POCHTA 3.0'),
+                  subtitle: Text(
+                    'Локальная тестовая версия • без сервера',
+                  ),
+                ),
+                ListTile(
+                  title: const Text('Выйти'),
+                  onTap: () {
+                    prefs.setBool('login', false);
+                    go(0);
+                  },
+                ),
+              ],
+  );
+
+  // НАВИГАЦИЯ
+
+  void go(int p) {
+    FocusManager.instance.primaryFocus?.unfocus();
+
+    setState(() => page = p);
+
+    if (p == 3) {
+      prefs.setBool('login', true);
+    }
+  }
 
   void notice(String s) =>
       ScaffoldMessenger.of(context).showSnackBar(
@@ -94,7 +410,9 @@ class _Home extends State<Home> {
 
   Widget avatar(int i) => CircleAvatar(
     radius: 28,
-    backgroundImage: AssetImage('assets/avatar$i.jpg'),
+    backgroundImage: AssetImage(
+      'assets/avatar${i % 6}.jpg',
+    ),
   );
 
   Widget button(
@@ -125,16 +443,24 @@ class _Home extends State<Home> {
     super.dispose();
   }
 
+  // АНИМИРОВАННЫЕ ПЕРЕХОДЫ
+
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
-      child: page == 0
-          ? welcome()
-          : page == 1 || page == 2
-              ? auth()
-              : page == 4
-                  ? chat()
-                  : mainPage(),
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 260),
+        child: KeyedSubtree(
+          key: ValueKey(page),
+          child: page == 0
+              ? welcome()
+              : page == 1 || page == 2
+                  ? auth()
+                  : page == 4
+                      ? chat()
+                      : mainPage(),
+        ),
+      ),
     ),
   );
 
@@ -204,7 +530,7 @@ class _Home extends State<Home> {
     ],
   );
 
-  // ДЕМОНСТРАЦИОННАЯ SMS-АВТОРИЗАЦИЯ
+  // АВТОРИЗАЦИЯ
 
   Widget auth() => Padding(
     padding: const EdgeInsets.all(24),
@@ -256,6 +582,7 @@ class _Home extends State<Home> {
               notice('Введите тестовый номер');
               return;
             }
+
             go(2);
           } else if (code.text == '123456') {
             go(3);
@@ -296,15 +623,16 @@ class _Home extends State<Home> {
               icon: const Icon(Icons.search),
             ),
             IconButton(
-              onPressed: () =>
-                  notice('Создание чатов требует сервера'),
+              onPressed: addChat,
               icon: const Icon(Icons.add),
             ),
           ],
         ),
       ),
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 18),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 18,
+        ),
         child: Text(
           tabs[tab],
           style: const TextStyle(
@@ -313,6 +641,9 @@ class _Home extends State<Home> {
           ),
         ),
       ),
+
+      // ФИЛЬТРЫ ЧАТОВ
+
       if (tab == 0) ...[
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -338,11 +669,31 @@ class _Home extends State<Home> {
             ),
           ),
         ),
+
+        // АРХИВ
+
+        TextButton(
+          onPressed: () =>
+              setState(() => showArchive = !showArchive),
+          child: Text(
+            showArchive ? 'Все чаты' : 'Архив',
+          ),
+        ),
+
+        // СПИСОК ЧАТОВ
+
         Expanded(
           child: ListView(
             children: [
-              for (int i = 0; i < names.length; i++)
-                if (names[i]
+              for (final i in [
+                ...pinned,
+                ...List.generate(
+                  names.length,
+                  (i) => i,
+                ).where((i) => !pinned.contains(i)),
+              ])
+                if (archived.contains(i) == showArchive &&
+                    names[i]
                         .toLowerCase()
                         .contains(search.toLowerCase()) &&
                     (filter == 0 ||
@@ -370,8 +721,10 @@ class _Home extends State<Home> {
                         color: Colors.white54,
                       ),
                     ),
+                    onLongPress: () => chatMenu(i),
                     onTap: () {
                       active = i;
+                      reply = '';
                       go(4);
                     },
                   ),
@@ -379,21 +732,9 @@ class _Home extends State<Home> {
           ),
         ),
       ] else
-        Expanded(
-          child: Center(
-            child: tab == 3
-                ? button(
-                    'Выйти из демо',
-                    () => go(0),
-                    primary: false,
-                  )
-                : Text(
-                    '${tabs[tab]} • сервер не подключён',
-                  ),
-          ),
-        ),
+        Expanded(child: otherTab()),
 
-      // НИЖНЯЯ НАВИГАЦИЯ LIQUID GLASS
+      // LIQUID GLASS NAVIGATION
 
       Padding(
         padding: const EdgeInsets.all(12),
@@ -412,7 +753,8 @@ class _Home extends State<Home> {
                   4,
                   (i) => Expanded(
                     child: InkWell(
-                      onTap: () => setState(() => tab = i),
+                      onTap: () =>
+                          setState(() => tab = i),
                       child: Column(
                         mainAxisAlignment:
                             MainAxisAlignment.center,
@@ -455,7 +797,8 @@ class _Home extends State<Home> {
         title: const Text('Поиск'),
         content: TextField(
           autofocus: true,
-          onChanged: (v) => setState(() => search = v),
+          onChanged: (v) =>
+              setState(() => search = v),
         ),
         actions: [
           TextButton(
@@ -474,7 +817,7 @@ class _Home extends State<Home> {
     );
   }
 
-  // ОБЛАЧКО СООБЩЕНИЯ
+  // ОБЛАЧКА СООБЩЕНИЙ
 
   Widget bubble(String text, bool mine) => Align(
     alignment: mine
@@ -483,7 +826,9 @@ class _Home extends State<Home> {
     child: Container(
       margin: const EdgeInsets.symmetric(vertical: 6),
       padding: const EdgeInsets.all(14),
-      constraints: const BoxConstraints(maxWidth: 290),
+      constraints: const BoxConstraints(
+        maxWidth: 290,
+      ),
       decoration: BoxDecoration(
         color: mine ? orange : glass,
         borderRadius: BorderRadius.circular(21),
@@ -514,17 +859,18 @@ class _Home extends State<Home> {
             ),
           ),
           IconButton(
-            onPressed: () =>
-                notice('Видеозвонки требуют LiveKit'),
+            onPressed: () => demoCall(true),
             icon: const Icon(Icons.videocam_outlined),
           ),
           IconButton(
-            onPressed: () =>
-                notice('Звонки требуют LiveKit'),
+            onPressed: () => demoCall(false),
             icon: const Icon(Icons.call_outlined),
           ),
         ],
       ),
+
+      // ФОН И ИСТОРИЯ СООБЩЕНИЙ
+
       Expanded(
         child: Stack(
           fit: StackFit.expand,
@@ -537,7 +883,9 @@ class _Home extends State<Home> {
             ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                const Center(child: Text('Сегодня')),
+                const Center(
+                  child: Text('Сегодня'),
+                ),
                 bubble(
                   active == 2
                       ? 'Салам, как дела?'
@@ -560,7 +908,8 @@ class _Home extends State<Home> {
                   Align(
                     alignment: Alignment.centerLeft,
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius:
+                          BorderRadius.circular(20),
                       child: Image.asset(
                         'assets/stadium.jpg',
                         width: 240,
@@ -568,34 +917,72 @@ class _Home extends State<Home> {
                     ),
                   ),
                 ],
+
                 for (final m
                     in messages[active] ?? <String>[])
-                  bubble(m, true),
+                  m == '[Фото]'
+                      ? Align(
+                          alignment: Alignment.centerRight,
+                          child: Image.asset(
+                            'assets/stadium.jpg',
+                            width: 220,
+                          ),
+                        )
+                      : GestureDetector(
+                          onLongPress: () =>
+                              messageMenu(m),
+                          child: bubble(m, true),
+                        ),
               ],
             ),
           ],
         ),
       ),
 
-      // ПОЛЕ ВВОДА
+      // ВВОД И ВЛОЖЕНИЯ
 
       Padding(
         padding: const EdgeInsets.all(10),
         child: Row(
           children: [
             IconButton(
-              onPressed: () =>
-                  notice('Вложения требуют сервера'),
-              icon: const Icon(Icons.add_circle_outline),
+              onPressed: () => showModalBottomSheet(
+                context: context,
+                builder: (c) => SafeArea(
+                  child: ListTile(
+                    leading: const Icon(Icons.image),
+                    title: const Text(
+                      'Тестовое фото стадиона',
+                    ),
+                    onTap: () {
+                      Navigator.pop(c);
+
+                      setState(
+                        () => (messages[active] ??=
+                                <String>[])
+                            .add('[Фото]'),
+                      );
+
+                      save();
+                    },
+                  ),
+                ),
+              ),
+              icon: const Icon(
+                Icons.add_circle_outline,
+              ),
             ),
             Expanded(
               child: TextField(
                 controller: msg,
                 decoration: InputDecoration(
-                  hintText: 'Сообщение...',
+                  hintText: reply.isEmpty
+                      ? 'Сообщение...'
+                      : 'Ответ на сообщение',
                   filled: true,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(28),
+                    borderRadius:
+                        BorderRadius.circular(28),
                     borderSide: BorderSide.none,
                   ),
                 ),
@@ -615,15 +1002,63 @@ class _Home extends State<Home> {
     ],
   );
 
-  // ЛОКАЛЬНАЯ ОТПРАВКА СООБЩЕНИЙ
+  // МЕНЮ СООБЩЕНИЙ
+
+  void messageMenu(String m) {
+    showModalBottomSheet(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text('Копировать'),
+              onTap: () {
+                Clipboard.setData(
+                  ClipboardData(text: m),
+                );
+                Navigator.pop(c);
+              },
+            ),
+            ListTile(
+              title: const Text('Ответить'),
+              onTap: () {
+                Navigator.pop(c);
+                setState(() => reply = m);
+              },
+            ),
+            ListTile(
+              title: const Text('Удалить локально'),
+              onTap: () {
+                Navigator.pop(c);
+                setState(
+                  () => messages[active]?.remove(m),
+                );
+                save();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ОТПРАВКА СООБЩЕНИЙ
 
   void send() {
     if (msg.text.trim().isEmpty) return;
 
     setState(() {
-      (messages[active] ??= <String>[])
-          .add(msg.text.trim());
+      (messages[active] ??= <String>[]).add(
+        reply.isEmpty
+            ? msg.text.trim()
+            : '↪ $reply\n${msg.text.trim()}',
+      );
+
+      reply = '';
       msg.clear();
     });
+
+    save();
   }
 }
