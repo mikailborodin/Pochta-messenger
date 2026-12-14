@@ -17,8 +17,12 @@ void main() {
       await t.pumpWidget(const Pochta());
       await t.pumpAndSettle();
       Future<void> tap(Finder f) async {
-        await t.ensureVisible(f.first);
-        await t.tap(f.first);
+        expect(f, findsWidgets, reason: 'Missing tap target: $f');
+        final target = f.first;
+        await t.ensureVisible(target);
+        // A scroll jump updates the offset before the viewport lays out its rows.
+        await t.pumpAndSettle();
+        await t.tap(target);
         await t.pumpAndSettle();
       }
 
@@ -47,10 +51,18 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Чаты'), findsWidgets);
       await tap(find.byKey(const ValueKey('row0')));
-      await text('Братья');
+      expect(find.byType(Room), findsOneWidget);
+      final groupTitle = find.descendant(
+        of: find.byType(Room),
+        matching: find.text('Братья'),
+      );
+      expect(groupTitle, findsOneWidget);
+      await tap(groupTitle);
+      expect(find.textContaining('Участники:'), findsOneWidget);
       await tap(find.byIcon(CupertinoIcons.chevron_left));
       await tap(find.byIcon(CupertinoIcons.chevron_left));
-      await text('Команда POCHTA');
+      await tap(find.byKey(const ValueKey('row3')));
+      expect(find.text('Новости POCHTA'), findsOneWidget);
       await tap(find.byIcon(CupertinoIcons.chevron_left));
       for (final tab in ['Звонки', 'Контакты', 'Настройки']) {
         await text(tab);
