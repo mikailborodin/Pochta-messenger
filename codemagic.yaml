@@ -23,11 +23,29 @@ workflows:
           for path in ('pubspec.yaml','lib/main.dart','ios/Runner/Info.plist','assets/people.png','scripts/build_ios.sh'):
               assert (out / path).is_file(), path
           print("Beta 42 sources verified")
+          podfile = out / 'ios/Podfile'
+          original = podfile.read_text()
+          hook = '    flutter_additional_ios_build_settings(target)\n  end'
+          if original.count(hook) != 1:
+              raise SystemExit("Unexpected Flutter post_install hook in Beta 42 Podfile")
+          updated = original.replace(hook, hook + """
+            project = installer.pods_project
+            ([project] + project.targets).each do |item|
+              item.build_configurations.each do |config|
+                key = 'IPHONEOS_DEPLOYMENT_TARGET'
+                if config.build_settings[key].to_s.to_i < 15
+                  config.build_settings[key] = '15.0'
+                end
+              end
+            end""")
+          podfile.write_text(updated)
+          print("Configured CocoaPods targets for iOS 15.0 or later")
           PY
       - name: Analyze, test and build unsigned IPA
         script: |
           set -eu
           cd cm_pochta_beta42
+          ruby -c ios/Podfile
           bash scripts/build_ios.sh
     artifacts:
       - cm_pochta_beta42/build/ios/*.ipa
