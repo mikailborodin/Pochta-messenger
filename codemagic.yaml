@@ -1,6 +1,6 @@
 workflows:
   pochta-ios-test:
-    name: POCHTA 4.0 Beta 43
+    name: POCHTA 4.0 Beta 44
     instance_type: mac_mini_m2
     max_build_duration: 60
     environment:
@@ -23,6 +23,11 @@ workflows:
           for path in ('pubspec.yaml','lib/main.dart','ios/Runner/Info.plist','assets/people.png','scripts/build_ios.sh'):
               assert (out / path).is_file(), path
           print("Beta 42 sources verified")
+          import shutil
+          for folder in ('lib', 'test'):
+              shutil.copytree(pathlib.Path('beta44') / folder, out / folder, dirs_exist_ok=True)
+          assert (out / 'lib/experience.dart').is_file()
+          assert (out / 'test/experience_test.dart').is_file()
           podfile = out / 'ios/Podfile'
           original = podfile.read_text()
           hook = '    flutter_additional_ios_build_settings(target)\n  end'
@@ -78,9 +83,9 @@ workflows:
           """)
           script = Path('scripts/build_ios.sh')
           source = script.read_text()
-          for old, new in [('--build-number=42', '--build-number=43'),
-                           ("'CFBundleVersion','42'", "'CFBundleVersion','43'"),
-                           ('beta42-unsigned', 'beta43-unsigned')]:
+          for old, new in [('--build-number=42', '--build-number=44'),
+                           ("'CFBundleVersion','42'", "'CFBundleVersion','44'"),
+                           ('beta42-unsigned', 'beta44-unsigned')]:
               assert source.count(old) == 1, old
               source = source.replace(old, new)
           script.write_text(source)
@@ -88,14 +93,15 @@ workflows:
           bash scripts/build_ios.sh
           python3 - <<'PY'
           import plistlib, zipfile
-          with zipfile.ZipFile('build/ios/POCHTA-4.0.0-beta43-unsigned.ipa') as ipa:
+          with zipfile.ZipFile('build/ios/POCHTA-4.0.0-beta44-unsigned.ipa') as ipa:
               info = plistlib.loads(ipa.read('Payload/Runner.app/Info.plist'))
               scene = info['UIApplicationSceneManifest']['UISceneConfigurations']['UIWindowSceneSessionRoleApplication'][0]
               assert scene['UISceneDelegateClassName'] == 'FlutterSceneDelegate'
               assert scene['UISceneStoryboardFile'] == 'Main'
-              assert info['CFBundleVersion'] == '43'
-              print("Beta 43: UIScene verified in IPA")
+              assert info['CFBundleVersion'] == '44'
+              print("Beta 44: UIScene verified in IPA")
           PY
     artifacts:
       - cm_pochta_beta42/build/ios/*.ipa
       - cm_pochta_beta42/build/ios/*.sha256
+
