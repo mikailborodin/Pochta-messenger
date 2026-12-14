@@ -1,220 +1,34 @@
 workflows:
   pochta-ios-test:
-    name: POCHTA 3.3.1 Fixed
+    name: POCHTA 4.0 Beta 42
     instance_type: mac_mini_m2
     max_build_duration: 60
-
     environment:
       flutter: 3.38.5
       xcode: latest
-
     scripts:
-      - name: Generate iOS project
+      - name: Check and unpack Beta 42
         script: |
-          set -e
-          flutter create --platforms=ios --org ru.pochta --project-name pochta .
-          flutter pub get
-
-      - name: Configure iOS deployment target
+          set -eu
+          python3 - <<'PY'
+          import hashlib, pathlib, zipfile
+          expected = "1eadb3b2e75b830841d58769b19298c6c9dec77a6fb2f44ba7b5f0fe1593c812"
+          source = next((f for f in pathlib.Path('.').glob('POCHTA_4_Beta42_Source*.zip') if hashlib.sha256(f.read_bytes()).hexdigest()==expected), None)
+          if source is None:
+              raise SystemExit("Missing or modified POCHTA_4_Beta42_Source.zip in repository root")
+          out = pathlib.Path('cm_pochta_beta42')
+          out.mkdir()
+          with zipfile.ZipFile(source) as archive:
+              archive.extractall(out)
+          for path in ('pubspec.yaml','lib/main.dart','ios/Runner/Info.plist','assets/people.png','scripts/build_ios.sh'):
+              assert (out / path).is_file(), path
+          print("Beta 42 sources verified")
+          PY
+      - name: Analyze, test and build unsigned IPA
         script: |
-          set -e
-          python3 <<'PYCODE'
-          from pathlib import Path
-          import re
-
-          p = Path('ios/Runner.xcodeproj/project.pbxproj')
-          s = p.read_text()
-          s = re.sub(
-              r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[^;]+;',
-              'IPHONEOS_DEPLOYMENT_TARGET = 15.0;',
-              s
-          )
-          p.write_text(s)
-          PYCODE
-
-          cat > ios/Podfile <<'RUBY'
-          platform :ios, '15.0'
-
-          ENV['COCOAPODS_DISABLE_STATS'] = 'true'
-
-          project 'Runner', {
-            'Debug' => :debug,
-            'Profile' => :release,
-            'Release' => :release,
-          }
-
-          def flutter_root
-            generated_xcode_build_settings_path = File.expand_path(File.join('..', 'Flutter', 'Generated.xcconfig'), __FILE__)
-            unless File.exist?(generated_xcode_build_settings_path)
-              raise "#{generated_xcode_build_settings_path} must exist"
-            end
-
-            File.foreach(generated_xcode_build_settings_path) do |line|
-              matches = line.match(/FLUTTER_ROOT\=(.*)/)
-              return matches[1].strip if matches
-            end
-
-            raise "FLUTTER_ROOT not found"
-          end
-
-          require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), flutter_root)
-
-          flutter_ios_podfile_setup
-
-          target 'Runner' do
-            use_frameworks!
-            use_modular_headers!
-
-            flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
-          end
-
-          post_install do |installer|
-            installer.pods_project.targets.each do |target|
-              flutter_additional_ios_build_settings(target)
-
-              target.build_configurations.each do |config|
-                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
-              end
-            end
-
-            installer.pods_project.build_configurations.each do |config|
-              config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
-            end
-          end
-          RUBY
-
-      - name: Configure UIScene lifecycle
-        script: |
-          set -e
-          python3 <<'PYCODE'
-          from pathlib import Path
-          import plistlib
-
-          p = Path('ios/Runner/Info.plist')
-
-          with p.open('rb') as f:
-              info = plistlib.load(f)
-
-          info.pop('UIMainStoryboardFile', None)
-
-          info['UIApplicationSceneManifest'] = {
-              'UIApplicationSupportsMultipleScenes': False,
-              'UISceneConfigurations': {
-                  'UIWindowSceneSessionRoleApplication': [{
-                      'UISceneClassName': 'UIWindowScene',
-                      'UISceneConfigurationName': 'flutter',
-                      'UISceneDelegateClassName': 'FlutterSceneDelegate',
-                      'UISceneStoryboardFile': 'Main'
-                  }]
-              }
-          }
-
-          with p.open('wb') as f:
-              plistlib.dump(info, f)
-
-          Path('ios/Runner/AppDelegate.swift').write_text("""
-          import Flutter
-          import UIKit
-
-          @main
-          @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
-            override func application(
-              _ application: UIApplication,
-              didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
-            ) -> Bool {
-              return super.application(
-                application,
-                didFinishLaunchingWithOptions: launchOptions
-              )
-            }
-
-            func didInitializeImplicitFlutterEngine(
-              _ engineBridge: FlutterImplicitEngineBridge
-            ) {
-              GeneratedPluginRegistrant.register(
-                with: engineBridge.pluginRegistry
-              )
-            }
-          }
-          """)
-
-          print('UIScene configured')
-          PYCODE
-
-      - name: Validate assets
-        script: |
-          set -e
-          for file in city.jpg stadium.jpg avatar0.jpg avatar1.jpg avatar2.jpg avatar3.jpg avatar4.jpg avatar5.jpg; do
-            if [ ! -f "assets/$file" ]; then
-              echo "Missing asset: assets/$file"
-              exit 1
-            fi
-          done
-          echo "All assets found"
-
-      - name: Clean and reinstall CocoaPods
-        script: |
-          set -e
-          flutter clean
-          flutter pub get
-          flutter build ios --config-only --release --no-codesign
-
-          cd ios
-          rm -rf Pods Podfile.lock
-          pod install --repo-update
-          cd ..
-
-      - name: Verify CocoaPods deployment target
-        script: |
-          set -e
-          python3 <<'PYCODE'
-          from pathlib import Path
-          import re
-
-          p = Path('ios/Pods/Pods.xcodeproj/project.pbxproj')
-          s = p.read_text()
-
-          s = re.sub(
-              r'IPHONEOS_DEPLOYMENT_TARGET\s*=\s*[^;]+;',
-              'IPHONEOS_DEPLOYMENT_TARGET = 15.0;',
-              s
-          )
-
-          p.write_text(s)
-          print('CocoaPods deployment target verified')
-          PYCODE
-
-      - name: Build iOS
-        script: |
-          set -e
-          flutter build ios --release --no-codesign --build-name=3.3.1 --build-number=5
-
-      - name: Verify application
-        script: |
-          set -e
-          python3 <<'PYCODE'
-          import plistlib
-          from pathlib import Path
-
-          p = Path('build/ios/iphoneos/Runner.app/Info.plist')
-
-          with p.open('rb') as f:
-              info = plistlib.load(f)
-
-          assert 'UIApplicationSceneManifest' in info
-          assert info['CFBundleIdentifier'] == 'ru.pochta.pochta'
-          assert info['CFBundleShortVersionString'] == '3.3.1'
-
-          print('Application configuration verified')
-          PYCODE
-
-      - name: Package IPA
-        script: |
-          set -e
-          rm -rf Payload
-          mkdir -p Payload
-          ditto build/ios/iphoneos/Runner.app Payload/Runner.app
-          zip -qry POCHTA-3.3.1-unsigned.ipa Payload
-
+          set -eu
+          cd cm_pochta_beta42
+          bash scripts/build_ios.sh
     artifacts:
-      - POCHTA-3.3.1-unsigned.ipa
+      - cm_pochta_beta42/build/ios/*.ipa
+      - cm_pochta_beta42/build/ios/*.sha256
