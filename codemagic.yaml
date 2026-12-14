@@ -1,6 +1,6 @@
 workflows:
   pochta-ios-test:
-    name: POCHTA 4.0 Beta 42
+    name: POCHTA 4.0 Beta 43
     instance_type: mac_mini_m2
     max_build_duration: 60
     environment:
@@ -46,7 +46,56 @@ workflows:
           set -eu
           cd cm_pochta_beta42
           ruby -c ios/Podfile
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+          runner = Path('ios/Runner')
+          plist = runner / 'Info.plist'
+          info = plistlib.loads(plist.read_bytes())
+          storyboard = info.pop('UIMainStoryboardFile')
+          assert (runner / 'Base.lproj' / (storyboard + '.storyboard')).is_file()
+          info['UIApplicationSceneManifest'] = {
+              'UIApplicationSupportsMultipleScenes': False,
+              'UISceneConfigurations': {
+                  'UIWindowSceneSessionRoleApplication': [{
+                      'UISceneClassName': 'UIWindowScene',
+                      'UISceneConfigurationName': 'flutter',
+                      'UISceneDelegateClassName': 'FlutterSceneDelegate',
+                      'UISceneStoryboardFile': storyboard,
+                  }]
+              }
+          }
+          plist.write_bytes(plistlib.dumps(info))
+          (runner / 'AppDelegate.swift').write_text("""import Flutter
+          import UIKit
+
+          @main
+          @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+            func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+              GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+            }
+          }
+          """)
+          script = Path('scripts/build_ios.sh')
+          source = script.read_text()
+          for old, new in [('--build-number=42', '--build-number=43'),
+                           ("'CFBundleVersion','42'", "'CFBundleVersion','43'"),
+                           ('beta42-unsigned', 'beta43-unsigned')]:
+              assert source.count(old) == 1, old
+              source = source.replace(old, new)
+          script.write_text(source)
+          PY
           bash scripts/build_ios.sh
+          python3 - <<'PY'
+          import plistlib, zipfile
+          with zipfile.ZipFile('build/ios/POCHTA-4.0.0-beta43-unsigned.ipa') as ipa:
+              info = plistlib.loads(ipa.read('Payload/Runner.app/Info.plist'))
+              scene = info['UIApplicationSceneManifest']['UISceneConfigurations']['UIWindowSceneSessionRoleApplication'][0]
+              assert scene['UISceneDelegateClassName'] == 'FlutterSceneDelegate'
+              assert scene['UISceneStoryboardFile'] == 'Main'
+              assert info['CFBundleVersion'] == '43'
+              print("Beta 43: UIScene verified in IPA")
+          PY
     artifacts:
       - cm_pochta_beta42/build/ios/*.ipa
       - cm_pochta_beta42/build/ios/*.sha256
